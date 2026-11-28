@@ -330,19 +330,46 @@ document.addEventListener('click',event=>{
   const c=event.target.closest('[data-cat]');if(c){if(catalogLoading||loadingError||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=c.dataset.cat;buildCategories();render();return}
   const d=event.target.closest('[data-detail]');if(d){openDetail(d.dataset.detail);return}
   const m=event.target.closest('[data-modal-index]');if(m){showImage(Number(m.dataset.modalIndex));return}
-  const t=event.target.closest('.thumb[data-image]');if(t){const card=t.closest('.card'),img=card?.querySelector('.main-img');if(img&&t.dataset.image){const url=t.dataset.image;if(img.getAttribute('src')===url)return;const token=(img.thumbRevision||0)+1;img.thumbRevision=token;const probe=new Image();probe.src=url;const commit=()=>{
-        if(img.thumbRevision!==token||!img.isConnected)return;
-        img.photoRevision=(img.photoRevision||0)+1;
-        img.classList.add('photo-verifying');
-        if(img.getAttribute('src')!==url)img.src=url;
-        img.alt=t.dataset.alt||img.alt;
+  const t=event.target.closest('.thumb[data-image]');
+  if(t){
+    const card=t.closest('.card'),media=card?.querySelector('.media');
+    const previous=media?.querySelector('.main-img:not(.photo-entering)');
+    const url=t.dataset.image;
+    if(!card||!media||!previous||!url)return;
+    const absolute=value=>{try{return new URL(value,location.href).href}catch{return value}};
+    if(absolute(previous.getAttribute('src'))===absolute(url))return;
+    const token=(card.photoChangeToken||0)+1;
+    card.photoChangeToken=token;
+    const next=new Image(700,875);
+    next.decoding='async';
+    next.loading='eager';
+    next.alt=t.dataset.alt||previous.alt;
+    next.className='main-img photo-entering';
+    let loaded=false;
+    const commit=()=>{
+      if(loaded||!next.naturalWidth)return;
+      loaded=true;
+      const decoded=typeof next.decode==='function'?next.decode().catch(()=>{}):Promise.resolve();
+      void decoded.then(()=>{
+        if(card.photoChangeToken!==token||!card.isConnected||!previous.isConnected)return;
+        media.querySelectorAll('.photo-entering').forEach(el=>el.remove());
+        media.append(next);
         card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t));
-        const reveal=()=>{if(img.thumbRevision===token&&img.isConnected&&img.naturalWidth)img.classList.remove('photo-verifying')};
-        if(img.complete&&img.naturalWidth){
-          if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
-          else reveal();
-        }else img.addEventListener('load',reveal,{once:true});
-      };if(probe.complete&&probe.naturalWidth)commit();else if(typeof probe.decode==='function')probe.decode().then(commit).catch(()=>{});else probe.onload=commit;}}
+        const finish=()=>{
+          if(!next.isConnected||card.photoChangeToken!==token)return;
+          previous.remove();
+          next.classList.remove('photo-entering','photo-on');
+        };
+        next.addEventListener('transitionend',finish,{once:true});
+        requestAnimationFrame(()=>requestAnimationFrame(()=>next.classList.add('photo-on')));
+        setTimeout(finish,260);
+      });
+    };
+    next.onload=commit;
+    next.onerror=()=>{/* Keep the currently visible photograph. */};
+    next.src=url;
+    if(next.complete&&next.naturalWidth)commit();
+  }
 });
 $('modal-prev').addEventListener('click',()=>showImage(modalIndex-1));
 $('modal-next').addEventListener('click',()=>showImage(modalIndex+1));
