@@ -425,3 +425,12 @@ body.cart-open{overflow:hidden}
 /* The dimensions of each product image stay stable during lazy loading. */
 #grid .media { aspect-ratio: 4 / 5; background-color: #f2efea; }
 #grid .media .main-img { display:block; width:100%; height:100%; object-fit:contain; }
+
+/* Show the stable media panel until Supabase confirms a current photo.
+   Removed photos must never appear from a pre-rendered or cached card. */
+#grid .media .main-img.photo-verifying {
+  visibility: hidden;
+}
+#grid .media:has(.main-img.photo-verifying) {
+  background-color: #f2efea;
+}
