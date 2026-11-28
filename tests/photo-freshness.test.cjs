@@ -10,7 +10,7 @@ const cards=[...html.matchAll(/<article class="card"[^>]*data-product-id="([^"]+
 
 test('initial storefront never fetches unverified product images',()=>{
   assert.equal(cards.length,14,'expected static storefront cards');
-  for(const [,id,card] of cards){
+  for(const [card,id] of cards){
     const images=[...card.matchAll(/<img\b[^>]*src="([^"]+)"/g)].map(x=>x[1]);
     assert.ok(images.length>=1,'product must preserve image slots: '+id);
     for(const src of images)assert.match(src,/^data:image\/gif;base64,/,'prevalidation src must be local placeholder: '+id);
