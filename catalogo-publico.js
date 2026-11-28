@@ -159,14 +159,39 @@ function reconcileGrid(markup){
     const defaultSrc=newImg?.getAttribute('src')||'';
     const galleryRevision=(card.galleryRevision||0)+1;
     card.galleryRevision=galleryRevision;
+    // Cancel a previous deferred update if the catalogue was refreshed again.
+    if(card.pendingImageObserver){
+      card.pendingImageObserver.disconnect();
+      card.pendingImageObserver=null;
+    }
 
-    // Preserve the existing visible IMG element. Decode any replacement first.
+    // The published gallery normally has exactly the same URLs as Supabase.
+    // Never touch an unchanged image, and never swap the visible bitmap mid-scroll.
     if(oldImg&&newImg&&defaultSrc&&absolute(currentSrc)!==absolute(defaultSrc)&&!currentStillValid){
       void imageReady(defaultSrc).then(()=>{
         if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
-        oldImg.src=defaultSrc;
-        oldImg.alt=newImg.alt;
-      }).catch(()=>{/* Keep the visible image if the new URL fails. */});
+        const commit=()=>{
+          if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
+          if(absolute(oldImg.getAttribute('src'))!==absolute(defaultSrc))oldImg.src=defaultSrc;
+          if(oldImg.alt!==newImg.alt)oldImg.alt=newImg.alt;
+        };
+        if(typeof IntersectionObserver==='undefined'){
+          // Legacy browsers still receive updates, with the replacement already decoded.
+          commit();
+          return;
+        }
+        // Apply replacements only when the card is outside the viewport.
+        // This avoids a visible texture reset during fast scrolling.
+        const observer=new IntersectionObserver(entries=>{
+          if(!entries.some(entry=>entry.isIntersecting)){
+            observer.disconnect();
+            if(card.pendingImageObserver===observer)card.pendingImageObserver=null;
+            commit();
+          }
+        },{rootMargin:'0px'});
+        card.pendingImageObserver=observer;
+        observer.observe(card);
+      }).catch(()=>{/* Leave the last usable photograph on network failure. */});
     }else if(oldImg&&newImg){
       const selected=newThumbs.find(btn=>absolute(btn.dataset.image)===absolute(currentSrc));
       const alt=selected?.dataset.alt||newImg.alt;
