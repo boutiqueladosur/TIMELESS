@@ -99,52 +99,13 @@ function render(){
   }).join('')||(loadingError?'<div class="loader catalog-error" style="grid-column:1/-1"><p>No pudimos conectar con el catálogo en este momento.</p><button type="button" class="details" id="retry-catalog">Volver a intentar</button></div>':'<div class="loader" style="grid-column:1/-1">No hay productos que coincidan.</div>');
   reconcileGrid(markup);
 }
-// Verify the published catalog against Supabase before requesting any photo.
-// Pre-rendered cards use a 1px placeholder so previously deleted images are never fetched.
+// Static image URLs are synchronized with the live catalog when publishing.
+// Never reset an already painted image just because Supabase finished loading.
+// Reconciliation below handles genuinely changed galleries after decoding them.
 function verifyInitialPhotos(){
-  const byId=new Map(products.map(p=>[String(p.id),p]));
-  const same=(a,b)=>{try{return new URL(a,location.href).href===new URL(b,location.href).href}catch{return a===b}};
-  for(const card of [...$('grid').querySelectorAll('.card[data-product-id]')]){
-    const p=byId.get(card.dataset.productId);
-    if(!p){card.remove();continue}
-    const list=photos(p),img=card.querySelector('.main-img'),thumbs=card.querySelector('.thumbs');
-    const mainURL=variant(p,list[0],'catalog');
-    if(img){
-      const prior=img.getAttribute('src');
-      const needsUpdate=!same(prior,mainURL);
-      const revision=(img.photoRevision||0)+1;
-      img.photoRevision=revision;
-      const reveal=()=>{
-        if(img.photoRevision!==revision||!img.isConnected||!same(img.getAttribute('src'),mainURL)||!img.naturalWidth)return;
-        img.classList.remove('photo-verifying');
-        img.removeAttribute('data-photo-unverified');
-      };
-      if(needsUpdate){
-        img.classList.add('photo-verifying');
-        img.src=mainURL;
-      }
-      img.alt=photoAlt(p,list[0],0);
-      if(img.complete&&img.naturalWidth){
-        if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
-        else reveal();
-      }else{
-        img.addEventListener('load',()=>{
-          if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
-          else reveal();
-        },{once:true});
-      }
-    }
-    if(!thumbs)continue;
-    const wanted=list.length>1?list.map((url,i)=>({
-      src:variant(p,url,'thumb'),target:variant(p,url,'catalog'),alt:photoAlt(p,url,i)
-    })):[];
-    const current=[...thumbs.querySelectorAll('.thumb')];
-    const matches=current.length===wanted.length&&current.every((btn,i)=>same(btn.dataset.image,wanted[i].target)&&same(btn.querySelector('img')?.getAttribute('src'),wanted[i].src));
-    if(!matches){
-      thumbs.innerHTML=wanted.map((v,i)=>'<button type="button" class="thumb '+(i===0?'active':'')+'" data-image="'+esc(v.target)+'" data-alt="'+esc(v.alt)+'" aria-label="Fotografía '+(i+1)+' de '+esc(p.name)+'"><img src="'+esc(v.src)+'" width="200" height="200" alt="" loading="lazy" decoding="async"></button>').join('');
-      if(!wanted.length)thumbs.setAttribute('aria-hidden','true');
-      else thumbs.removeAttribute('aria-hidden');
-    }
+  const live=new Set(products.map(p=>String(p.id)));
+  for(const card of $('grid').querySelectorAll('.card[data-product-id]')){
+    if(!live.has(card.dataset.productId))card.remove();
   }
 }
 function syncExistingCards(rows){
@@ -181,16 +142,15 @@ function reconcileGrid(markup){
   const absolute=url=>{try{return new URL(url,location.href).href}catch{return String(url||'')}};
   const imageReady=url=>new Promise((resolve,reject)=>{
     const probe=new Image();
+    probe.decoding='async';
+    probe.loading='eager';
     probe.onload=()=>{
-      if(typeof probe.decode==='function')probe.decode().then(resolve,reject);
-      else resolve();
+      if(typeof probe.decode==='function')probe.decode().then(()=>resolve(probe),()=>resolve(probe));
+      else resolve(probe);
     };
     probe.onerror=reject;
     probe.src=url;
-    if(probe.complete&&probe.naturalWidth){
-      if(typeof probe.decode==='function')probe.decode().then(resolve,reject);
-      else resolve();
-    }
+    if(probe.complete&&probe.naturalWidth)probe.onload();
   });
   const desired=next.map(fresh=>{
     const card=oldById.get(fresh.dataset.productId);
@@ -207,39 +167,38 @@ function reconcileGrid(markup){
     const defaultSrc=newImg?.getAttribute('src')||'';
     const galleryRevision=(card.galleryRevision||0)+1;
     card.galleryRevision=galleryRevision;
-    // Cancel a previous deferred update if the catalogue was refreshed again.
     if(card.pendingImageObserver){
       card.pendingImageObserver.disconnect();
       card.pendingImageObserver=null;
     }
 
-    // The published gallery normally has exactly the same URLs as Supabase.
-    // Never touch an unchanged image, and never swap the visible bitmap mid-scroll.
+    // A matching gallery stays untouched. For a genuinely changed photo,
+    // preload + decode it and update the already existing card offscreen.
     if(oldImg&&newImg&&defaultSrc&&absolute(currentSrc)!==absolute(defaultSrc)&&!currentStillValid){
-      void imageReady(defaultSrc).then(()=>{
+      void imageReady(defaultSrc).then(prepared=>{
         if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
         const commit=()=>{
           if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
-          if(absolute(oldImg.getAttribute('src'))!==absolute(defaultSrc))oldImg.src=defaultSrc;
-          if(oldImg.alt!==newImg.alt)oldImg.alt=newImg.alt;
+          if(absolute(oldImg.getAttribute('src'))===absolute(defaultSrc))return;
+          prepared.className='main-img';
+          prepared.alt=newImg.alt;
+          prepared.width=700;
+          prepared.height=875;
+          prepared.loading='eager';
+          prepared.decoding='async';
+          oldImg.replaceWith(prepared);
         };
-        if(typeof IntersectionObserver==='undefined'){
-          // Legacy browsers still receive updates, with the replacement already decoded.
-          commit();
-          return;
-        }
-        // Apply replacements only when the card is outside the viewport.
-        // This avoids a visible texture reset during fast scrolling.
+        if(typeof IntersectionObserver==='undefined'){commit();return}
         const observer=new IntersectionObserver(entries=>{
-          if(!entries.some(entry=>entry.isIntersecting)){
+          if(entries.length&&entries.every(entry=>!entry.isIntersecting)){
             observer.disconnect();
             if(card.pendingImageObserver===observer)card.pendingImageObserver=null;
             commit();
           }
-        },{rootMargin:'0px'});
+        },{rootMargin:'0px',threshold:0});
         card.pendingImageObserver=observer;
         observer.observe(card);
-      }).catch(()=>{/* Leave the last usable photograph on network failure. */});
+      }).catch(()=>{/* Keep the last usable image on failure. */});
     }else if(oldImg&&newImg){
       const selected=newThumbs.find(btn=>absolute(btn.dataset.image)===absolute(currentSrc));
       const alt=selected?.dataset.alt||newImg.alt;
