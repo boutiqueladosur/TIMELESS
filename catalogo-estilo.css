@@ -1,7 +1,7 @@
 
 :root{--ink:#201c19;--muted:#776f67;--cream:#fbf9f5;--sand:#f3eee6;--gold:#aa855c;--gold-ink:#86643f;--line:#e7e1d8;--paper:#fff;--black:#181614;--serif:"Cormorant Garamond",Georgia,serif;--sans:Montserrat,Arial,sans-serif}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:auto}
 body{margin:0;background:var(--cream);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit}
 button,a,input,select{touch-action:manipulation}
@@ -421,3 +421,21 @@ body.cart-open{overflow:hidden}
 #grid .card .details:disabled{opacity:.55;cursor:default}
 #grid .media .main-img{width:100%;height:100%;object-fit:contain}
 @media(max-width:640px){#coleccion #grid{grid-template-columns:minmax(0,1fr)!important;max-width:520px;margin-inline:auto}#grid .card .actions{grid-template-columns:minmax(0,1fr) minmax(0,.7fr)}#grid .card .details{width:100%}#grid .card h3{min-height:0;font-size:clamp(23px,5.8vw,30px)}#grid .card .desc{font-size:12px}#grid .card .current{font-size:15px}#grid .card .thumbs{justify-content:flex-start}#grid .card .thumb{width:48px;height:48px;flex-basis:48px}}
+
+/* Stabilize first paint while the editable storefront content synchronizes.
+   A CSS fallback reveals content if JavaScript does not finish. */
+html.is-syncing-content .announcement,
+html.is-syncing-content .nav-links,
+html.is-syncing-content .hero-identity .premium-copy,
+html.is-syncing-content .premium-benefits,
+html.is-syncing-content .catalog-intro,
+html.is-syncing-content .purchase-guide,
+html.is-syncing-content .story {
+  opacity: 0;
+  animation: tco-content-safety-reveal 0s 1.5s forwards;
+}
+@keyframes tco-content-safety-reveal { to { opacity: 1; } }
+
+/* The dimensions of each product image stay stable during lazy loading. */
+#grid .media { aspect-ratio: 4 / 5; background-color: #f2efea; }
+#grid .media .main-img { display:block; width:100%; height:100%; object-fit:contain; }
