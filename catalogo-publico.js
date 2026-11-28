@@ -99,6 +99,54 @@ function render(){
   }).join('')||(loadingError?'<div class="loader catalog-error" style="grid-column:1/-1"><p>No pudimos conectar con el catálogo en este momento.</p><button type="button" class="details" id="retry-catalog">Volver a intentar</button></div>':'<div class="loader" style="grid-column:1/-1">No hay productos que coincidan.</div>');
   reconcileGrid(markup);
 }
+// Verify the published catalog against Supabase before requesting any photo.
+// Pre-rendered cards use a 1px placeholder so previously deleted images are never fetched.
+function verifyInitialPhotos(){
+  const byId=new Map(products.map(p=>[String(p.id),p]));
+  const same=(a,b)=>{try{return new URL(a,location.href).href===new URL(b,location.href).href}catch{return a===b}};
+  for(const card of [...$('grid').querySelectorAll('.card[data-product-id]')]){
+    const p=byId.get(card.dataset.productId);
+    if(!p){card.remove();continue}
+    const list=photos(p),img=card.querySelector('.main-img'),thumbs=card.querySelector('.thumbs');
+    const mainURL=variant(p,list[0],'catalog');
+    if(img){
+      const prior=img.getAttribute('src');
+      const needsUpdate=!same(prior,mainURL);
+      const revision=(img.photoRevision||0)+1;
+      img.photoRevision=revision;
+      const reveal=()=>{
+        if(img.photoRevision!==revision||!img.isConnected||!same(img.getAttribute('src'),mainURL)||!img.naturalWidth)return;
+        img.classList.remove('photo-verifying');
+        img.removeAttribute('data-photo-unverified');
+      };
+      if(needsUpdate){
+        img.classList.add('photo-verifying');
+        img.src=mainURL;
+      }
+      img.alt=photoAlt(p,list[0],0);
+      if(img.complete&&img.naturalWidth){
+        if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
+        else reveal();
+      }else{
+        img.addEventListener('load',()=>{
+          if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
+          else reveal();
+        },{once:true});
+      }
+    }
+    if(!thumbs)continue;
+    const wanted=list.length>1?list.map((url,i)=>({
+      src:variant(p,url,'thumb'),target:variant(p,url,'catalog'),alt:photoAlt(p,url,i)
+    })):[];
+    const current=[...thumbs.querySelectorAll('.thumb')];
+    const matches=current.length===wanted.length&&current.every((btn,i)=>same(btn.dataset.image,wanted[i].target)&&same(btn.querySelector('img')?.getAttribute('src'),wanted[i].src));
+    if(!matches){
+      thumbs.innerHTML=wanted.map((v,i)=>'<button type="button" class="thumb '+(i===0?'active':'')+'" data-image="'+esc(v.target)+'" data-alt="'+esc(v.alt)+'" aria-label="Fotografía '+(i+1)+' de '+esc(p.name)+'"><img src="'+esc(v.src)+'" width="200" height="200" alt="" loading="lazy" decoding="async"></button>').join('');
+      if(!wanted.length)thumbs.setAttribute('aria-hidden','true');
+      else thumbs.removeAttribute('aria-hidden');
+    }
+  }
+}
 function syncExistingCards(rows){
   const grid=$('grid'),cards=[...grid.children];
   if(cards.length!==rows.length||!rows.length||!cards.every((c,i)=>c.dataset.productId===String(rows[i].id)))return false;
@@ -303,7 +351,7 @@ async function loadCatalog(){
     if(error)throw error;
     // Preserve the server-rendered order regardless of database collation or response order.
     const initialRank=new Map([...$('grid').querySelectorAll('[data-product-id]')].map((el,i)=>[el.dataset.productId,i]));
-    products=(data||[]).slice().sort((a,b)=>(initialRank.get(a.id)??Number.MAX_SAFE_INTEGER)-(initialRank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));loadingError=false;updateCatalogSchema();
+    products=(data||[]).slice().sort((a,b)=>(initialRank.get(a.id)??Number.MAX_SAFE_INTEGER)-(initialRank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));loadingError=false;verifyInitialPhotos();updateCatalogSchema();
     buildCategories();
     if(!initialDeepLinkHandled){initialDeepLinkHandled=true;const id=new URLSearchParams(location.search).get('producto');if(id&&productById(id))openDetail(id,false)}
   }catch(error){console.error('Catálogo Timeless TCO',error);loadingError=true}finally{clearTimeout(timeout);catalogLoading=false;$('grid').setAttribute('aria-busy','false');if(status)status.textContent=''}
