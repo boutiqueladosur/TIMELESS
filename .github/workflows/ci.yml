@@ -14,7 +14,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           set -e
-          for f in *.js; do [ -f "$f" ] && node --check "$f"; done
+          for f in *.js *.mjs; do [ -f "$f" ] && node --check "$f"; done
       - name: Catalog regression tests
         run: node --test tests/*.test.cjs
       - name: Validate required files
