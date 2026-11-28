@@ -371,7 +371,19 @@ document.addEventListener('click',event=>{
   const c=event.target.closest('[data-cat]');if(c){if(catalogLoading||loadingError||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();selected=c.dataset.cat;buildCategories();render();return}
   const d=event.target.closest('[data-detail]');if(d){openDetail(d.dataset.detail);return}
   const m=event.target.closest('[data-modal-index]');if(m){showImage(Number(m.dataset.modalIndex));return}
-  const t=event.target.closest('.thumb[data-image]');if(t){const card=t.closest('.card'),img=card?.querySelector('.main-img');if(img&&t.dataset.image){const url=t.dataset.image;if(img.getAttribute('src')===url)return;const token=(img.thumbRevision||0)+1;img.thumbRevision=token;const probe=new Image();probe.src=url;const commit=()=>{if(img.thumbRevision!==token||!img.isConnected)return;img.src=url;img.alt=t.dataset.alt||img.alt;card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t))};if(probe.complete&&probe.naturalWidth)commit();else if(typeof probe.decode==='function')probe.decode().then(commit).catch(()=>{});else probe.onload=commit;}}
+  const t=event.target.closest('.thumb[data-image]');if(t){const card=t.closest('.card'),img=card?.querySelector('.main-img');if(img&&t.dataset.image){const url=t.dataset.image;if(img.getAttribute('src')===url)return;const token=(img.thumbRevision||0)+1;img.thumbRevision=token;const probe=new Image();probe.src=url;const commit=()=>{
+        if(img.thumbRevision!==token||!img.isConnected)return;
+        img.photoRevision=(img.photoRevision||0)+1;
+        img.classList.add('photo-verifying');
+        if(img.getAttribute('src')!==url)img.src=url;
+        img.alt=t.dataset.alt||img.alt;
+        card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t));
+        const reveal=()=>{if(img.thumbRevision===token&&img.isConnected&&img.naturalWidth)img.classList.remove('photo-verifying')};
+        if(img.complete&&img.naturalWidth){
+          if(typeof img.decode==='function')void img.decode().then(reveal,reveal);
+          else reveal();
+        }else img.addEventListener('load',reveal,{once:true});
+      };if(probe.complete&&probe.naturalWidth)commit();else if(typeof probe.decode==='function')probe.decode().then(commit).catch(()=>{});else probe.onload=commit;}}
 });
 $('modal-prev').addEventListener('click',()=>showImage(modalIndex-1));
 $('modal-next').addEventListener('click',()=>showImage(modalIndex+1));
