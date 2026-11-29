@@ -64,6 +64,12 @@ try{
   return stats?.count===14&&stats.loaded===14?stats:null;
  });
  await evaluate("(()=>{window.__photoAudit={src:0,removed:0};new MutationObserver(ms=>{for(const m of ms){if(m.type==='attributes'&&m.target.matches?.('img.main-img'))window.__photoAudit.src++;if(m.type==='childList')for(const n of m.removedNodes)if(n.matches?.('img.main-img'))window.__photoAudit.removed++}}).observe(document.getElementById('grid'),{subtree:true,childList:true,attributes:true,attributeFilter:['src']})})()");
+ const chromeUI=await eventually(async()=>{
+  const state=await evaluate("(()=>{const logo=document.querySelector('.header .brand-symbol'),fab=document.getElementById('whatsapp-fab');if(!logo||!fab)return null;return{logoLoaded:logo.complete&&logo.naturalWidth>0,logoUrl:logo.currentSrc,headerBackground:getComputedStyle(document.querySelector('.header')).backgroundColor,fabPosition:getComputedStyle(fab).position,fabVisible:getComputedStyle(fab).display!=='none'}})()");
+  return state?.logoLoaded&&state.fabVisible?state:null;
+ });
+ if(!chromeUI.logoUrl.includes('logo-timeless-mariposa-estable.webp'))throw Error('Legacy SVG is still used for visible logo');
+ if(chromeUI.fabPosition!=='fixed')throw Error('WhatsApp must remain fixed during scroll');
  await screenshot('01-initial');
  const scroll=[];
  for(let i=0;i<=12;i++){
@@ -75,7 +81,7 @@ try{
  await sleep(400);
  await screenshot('99-return');
  const final=await evaluate("(()=>({audit:window.__photoAudit,count:document.querySelectorAll('#grid img.main-img').length,loaded:[...document.querySelectorAll('#grid img.main-img')].filter(x=>x.complete&&x.naturalWidth).length}))()");
- const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,scroll,final};
+ const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,chromeUI,scroll,final};
  console.log(JSON.stringify(report,null,2));
  fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
  if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
