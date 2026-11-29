@@ -80,8 +80,6 @@ function render(){
   const rows=filtered();
   const countLabel=rows.length+' producto'+(rows.length===1?'':'s');if($('count').textContent!==countLabel)$('count').textContent=countLabel;
   const filterLabel=selected==='todos'?'':'Filtro activo';if($('filter-label').textContent!==filterLabel)$('filter-label').textContent=filterLabel;
-  // A matching static gallery is already rendered: do not parse or build any image nodes.
-  if(syncExistingCards(rows))return;
   const markup=rows.map((p,index)=>{
     const list=photos(p),price=itemPrice(p),regular=Number(p.price_clp)||0,out=Number(p.stock||0)<=0;
     const discount=price>0&&regular>price?Math.round((1-price/regular)*100):0;
@@ -99,154 +97,126 @@ function render(){
   }).join('')||(loadingError?'<div class="loader catalog-error" style="grid-column:1/-1"><p>No pudimos conectar con el catálogo en este momento.</p><button type="button" class="details" id="retry-catalog">Volver a intentar</button></div>':'<div class="loader" style="grid-column:1/-1">No hay productos que coincidan.</div>');
   reconcileGrid(markup);
 }
-// Static image URLs are synchronized with the live catalog when publishing.
-// Never reset an already painted image just because Supabase finished loading.
-// Reconciliation below handles genuinely changed galleries after decoding them.
-function verifyInitialPhotos(){
-  const live=new Set(products.map(p=>String(p.id)));
-  for(const card of $('grid').querySelectorAll('.card[data-product-id]')){
-    if(!live.has(card.dataset.productId))card.remove();
-  }
-}
-function syncExistingCards(rows){
-  const grid=$('grid'),cards=[...grid.children];
-  if(cards.length!==rows.length||!rows.length||!cards.every((c,i)=>c.dataset.productId===String(rows[i].id)))return false;
-  // Compare all gallery URLs before touching any existing card.
-  const plans=rows.map((p,i)=>{
-    const card=cards[i],list=photos(p),thumbs=[...card.querySelectorAll('.thumb')],img=card.querySelector('.main-img');
-    const equal=(a,b)=>{try{return new URL(a,location.href).href===new URL(b,location.href).href}catch{return false}};
-    const validMain=!!img&&list.some(url=>equal(img.getAttribute('src'),variant(p,url,'catalog')));
-    const same=validMain&&((list.length>1&&thumbs.length===list.length&&thumbs.every((b,k)=>equal(b.dataset.image,variant(p,list[k],'catalog'))&&equal(b.querySelector('img')?.getAttribute('src'),variant(p,list[k],'thumb'))))||(list.length===1&&!thumbs.length));
-    return {p,card,same};
+// All visible product photographs are read from the live catalog exactly once.
+// The static HTML contains text and stable media slots, never a photo that may
+// have been removed in the admin panel.
+const absoluteImage=url=>{try{return new URL(url,location.href).href}catch{return String(url||'')}};
+function decodeProductPhoto(url,alt){
+  return new Promise((resolve,reject)=>{
+    if(!url){reject(new Error('Imagen sin dirección'));return}
+    const picture=new Image(700,875);
+    picture.className='main-img';
+    picture.alt=alt||'Fotografía del producto';
+    picture.decoding='async';
+    picture.loading='eager';
+    let finished=false;
+    picture.onerror=()=>{if(!finished){finished=true;reject(new Error('No se pudo cargar la fotografía'))}};
+    picture.onload=()=>{
+      if(finished)return;
+      finished=true;
+      const ready=typeof picture.decode==='function'?picture.decode().catch(()=>{}):Promise.resolve();
+      void ready.then(()=>resolve(picture));
+    };
+    picture.src=url;
+    if(picture.complete&&picture.naturalWidth)picture.onload();
   });
-  if(plans.some(x=>!x.same))return false;
-  for(const {p,card} of plans){
-    const set=(selector,value)=>{const el=card.querySelector(selector);if(el&&el.textContent!==String(value))el.textContent=value};
-    set('.category',category(p));set('h3',p.name);set('.desc',p.description||'Una pieza de nuestra colección Timeless TCO.');
-    const price=itemPrice(p),regular=Number(p.price_clp)||0,out=Number(p.stock||0)<=0,discount=price>0&&regular>price?Math.round((1-price/regular)*100):0;
-    set('.current',price>0?money(price):'Consultar');
-    const old=card.querySelector('.old');if(regular>price&&price>0){if(old)set('.old',money(regular));else{const span=document.createElement('span');span.className='old';span.textContent=money(regular);card.querySelector('.price').prepend(span)}}else old?.remove();
-    for(const [cls,label] of [['stock-label',out?'Consultar stock':''],['feature-label',!out&&p.is_featured?'Destacado':''],['discount',discount?'-'+discount+'% oferta':'']]){
-      const node=card.querySelector('.'+cls);if(label){if(node){if(node.textContent!==label)node.textContent=label}else{const span=document.createElement('span');span.className=cls;span.textContent=label;card.querySelector('.media').append(span)}}else node?.remove();
-    }
-    const add=card.querySelector('.add');if(add&&(out?add.tagName!=='A':add.tagName!=='BUTTON')){const next=document.createElement(out?'a':'button');next.className='add';if(out){next.href=messageLink(p);next.target='_blank';next.rel='noopener noreferrer';next.textContent='Consultar disponibilidad'}else{next.type='button';next.dataset.cartAdd=p.id;next.textContent='Agregar al carrito'}add.replaceWith(next)}else if(out&&add&&add.href!==messageLink(p))add.href=messageLink(p);
-    const link=card.querySelector('.details');if(link&&link.href!==productLink(p))link.href=productLink(p);
-    card.classList.toggle('stock-out',out);
+}
+function setProductPhoto(card,url,alt,button){
+  const media=card.querySelector('.media'),current=media?.querySelector('img.main-img');
+  if(!media||!url)return;
+  if(current&&absoluteImage(current.getAttribute('src'))===absoluteImage(url)){
+    if(current.alt!==alt)current.alt=alt;
+    if(button)card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===button));
+    return;
   }
-  return true;
+  // A matching in-flight request must not be restarted by contact/settings updates.
+  if(card.requestedPhotoUrl===url)return;
+  const token=(card.photoToken||0)+1;
+  card.photoToken=token;
+  card.requestedPhotoUrl=url;
+  void decodeProductPhoto(url,alt).then(prepared=>{
+    if(!card.isConnected||card.photoToken!==token)return;
+    const old=media.querySelector('img.main-img');
+    if(old)old.replaceWith(prepared);
+    else media.prepend(prepared);
+    media.querySelector('.photo-placeholder')?.remove();
+    if(button)card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===button));
+    card.requestedPhotoUrl=null;
+  }).catch(()=>{
+    if(card.photoToken===token)card.requestedPhotoUrl=null;
+    // Keep the previous decoded image (or the neutral media placeholder).
+  });
 }
 function reconcileGrid(markup){
   const grid=$('grid'),template=document.createElement('template');
   template.innerHTML=markup;
   const before=[...grid.children],next=[...template.content.children];
   const oldById=new Map(before.filter(el=>el.dataset.productId).map(el=>[el.dataset.productId,el]));
-  const absolute=url=>{try{return new URL(url,location.href).href}catch{return String(url||'')}};
-  const imageReady=url=>new Promise((resolve,reject)=>{
-    const probe=new Image();
-    probe.decoding='async';
-    probe.loading='eager';
-    probe.onload=()=>{
-      if(typeof probe.decode==='function')probe.decode().then(()=>resolve(probe),()=>resolve(probe));
-      else resolve(probe);
-    };
-    probe.onerror=reject;
-    probe.src=url;
-    if(probe.complete&&probe.naturalWidth)probe.onload();
-  });
   const desired=next.map(fresh=>{
     const card=oldById.get(fresh.dataset.productId);
     if(!card)return fresh;
-    const oldImg=card.querySelector('.main-img'),newImg=fresh.querySelector('.main-img');
-    const oldThumbs=[...card.querySelectorAll('.thumb')];
+    const source=fresh.querySelector('.main-img');
     const newThumbs=[...fresh.querySelectorAll('.thumb')];
-    const sameThumbs=oldThumbs.length===newThumbs.length&&oldThumbs.every((btn,i)=>
-      absolute(btn.dataset.image)===absolute(newThumbs[i].dataset.image)&&
-      absolute(btn.querySelector('img')?.getAttribute('src'))===absolute(newThumbs[i].querySelector('img')?.getAttribute('src'))
+    const oldThumbs=[...card.querySelectorAll('.thumb')];
+    const sameGallery=oldThumbs.length===newThumbs.length&&oldThumbs.every((button,i)=>
+      absoluteImage(button.dataset.image)===absoluteImage(newThumbs[i].dataset.image)&&
+      absoluteImage(button.querySelector('img')?.getAttribute('src'))===
+        absoluteImage(newThumbs[i].querySelector('img')?.getAttribute('src'))
     );
-    const currentSrc=oldImg?.getAttribute('src')||'';
-    const currentStillValid=newThumbs.some(btn=>absolute(btn.dataset.image)===absolute(currentSrc));
-    const defaultSrc=newImg?.getAttribute('src')||'';
-    const galleryRevision=(card.galleryRevision||0)+1;
-    card.galleryRevision=galleryRevision;
-    if(card.pendingImageObserver){
-      card.pendingImageObserver.disconnect();
-      card.pendingImageObserver=null;
+    if(!sameGallery){
+      const wrap=card.querySelector('.thumbs'),replacement=fresh.querySelector('.thumbs');
+      if(wrap&&replacement){
+        wrap.replaceChildren(...replacement.childNodes);
+        if(replacement.getAttribute('aria-hidden'))wrap.setAttribute('aria-hidden','true');
+        else wrap.removeAttribute('aria-hidden');
+      }
     }
-
-    // A matching gallery stays untouched. For a genuinely changed photo,
-    // preload + decode it and update the already existing card offscreen.
-    if(oldImg&&newImg&&defaultSrc&&absolute(currentSrc)!==absolute(defaultSrc)&&!currentStillValid){
-      void imageReady(defaultSrc).then(prepared=>{
-        if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
-        const commit=()=>{
-          if(card.galleryRevision!==galleryRevision||!card.isConnected||!oldImg.isConnected)return;
-          if(absolute(oldImg.getAttribute('src'))===absolute(defaultSrc))return;
-          prepared.className='main-img';
-          prepared.alt=newImg.alt;
-          prepared.width=700;
-          prepared.height=875;
-          prepared.loading='eager';
-          prepared.decoding='async';
-          oldImg.replaceWith(prepared);
+    const allowed=[...card.querySelectorAll('.thumb')].map(b=>absoluteImage(b.dataset.image));
+    const previous=card.querySelector('.media img.main-img');
+    // Keep a manually selected photo while it is still part of the current gallery.
+    const selected=card.selectedPhotoUrl&&allowed.includes(absoluteImage(card.selectedPhotoUrl))
+      ?card.selectedPhotoUrl
+      :previous&&allowed.includes(absoluteImage(previous.getAttribute('src')))
+        ?previous.getAttribute('src')
+        :null;
+    const target=selected||source?.getAttribute('src');
+    const chosen=[...card.querySelectorAll('.thumb')].find(b=>absoluteImage(b.dataset.image)===absoluteImage(target));
+    card.selectedPhotoUrl=selected||null;
+    if(source&&target){
+      setProductPhoto(card,target,chosen?.dataset.alt||source.alt,chosen);
+    }
+    card.querySelectorAll('.thumb').forEach((button,i)=>{
+      const counterpart=newThumbs[i];
+      if(!counterpart)return;
+      if(button.dataset.alt!==counterpart.dataset.alt)button.dataset.alt=counterpart.dataset.alt;
+      if(button.getAttribute('aria-label')!==counterpart.getAttribute('aria-label'))button.setAttribute('aria-label',counterpart.getAttribute('aria-label')||'');
+    });
+    for(const selector of ['.stock-label','.feature-label','.discount']){
+      const old=card.querySelector(selector),newNode=fresh.querySelector(selector);
+      if(old&&newNode){if(old.textContent!==newNode.textContent)old.textContent=newNode.textContent}
+      else if(old)old.remove();
+      else if(newNode)card.querySelector('.media')?.append(newNode.cloneNode(true));
+    }
+    for(const selector of ['.category','h3','.desc','.price','.actions']){
+      const old=card.querySelector(selector),newNode=fresh.querySelector(selector);
+      if(!old||!newNode)continue;
+      if(selector==='.price'||selector==='.actions'){
+        const normalized=node=>{
+          const clone=node.cloneNode(true);
+          for(const link of clone.querySelectorAll('a[href]'))link.setAttribute('href',link.href);
+          for(const link of clone.querySelectorAll('.details'))link.removeAttribute('aria-label');
+          return clone.innerHTML;
         };
-        if(typeof IntersectionObserver==='undefined'){commit();return}
-        const observer=new IntersectionObserver(entries=>{
-          if(entries.length&&entries.every(entry=>!entry.isIntersecting)){
-            observer.disconnect();
-            if(card.pendingImageObserver===observer)card.pendingImageObserver=null;
-            commit();
-          }
-        },{rootMargin:'0px',threshold:0});
-        card.pendingImageObserver=observer;
-        observer.observe(card);
-      }).catch(()=>{/* Keep the last usable image on failure. */});
-    }else if(oldImg&&newImg){
-      const selected=newThumbs.find(btn=>absolute(btn.dataset.image)===absolute(currentSrc));
-      const alt=selected?.dataset.alt||newImg.alt;
-      if(oldImg.alt!==alt)oldImg.alt=alt;
-    }
-
-    // Keep the thumbs wrapper; switch the buttons only after their images decode.
-    if(!sameThumbs){
-      const oldWrap=card.querySelector('.thumbs'),newWrap=fresh.querySelector('.thumbs');
-      if(oldWrap&&newWrap){
-        const thumbs=[...newWrap.children],urls=thumbs.map(btn=>btn.querySelector('img')?.getAttribute('src')).filter(Boolean);
-        void Promise.all(urls.map(imageReady)).then(()=>{
-          if(card.galleryRevision!==galleryRevision||!oldWrap.isConnected)return;
-          const selected=thumbs.find(btn=>absolute(btn.dataset.image)===absolute(oldImg?.getAttribute('src')));
-          if(selected){thumbs.forEach(btn=>btn.classList.toggle('active',btn===selected))}
-          oldWrap.replaceChildren(...thumbs);
-        }).catch(()=>{/* Retain last usable thumbnails if the update fails. */});
-      }
-    }else{
-      oldThumbs.forEach((btn,i)=>{
-        if(btn.dataset.alt!==newThumbs[i].dataset.alt)btn.dataset.alt=newThumbs[i].dataset.alt;
-        if(btn.getAttribute('aria-label')!==newThumbs[i].getAttribute('aria-label'))btn.setAttribute('aria-label',newThumbs[i].getAttribute('aria-label')||'');
-      });
-    }
-
-    // Badges and product details can change without rebuilding the gallery.
-    for(const sel of ['.stock-label','.feature-label','.discount']){
-      const a=card.querySelector(sel),b=fresh.querySelector(sel);
-      if(a&&b){if(a.textContent!==b.textContent)a.textContent=b.textContent}
-      else if(a)a.remove();
-      else if(b)card.querySelector('.media')?.append(b.cloneNode(true));
-    }
-    for(const sel of ['.category','h3','.desc','.price','.actions']){
-      const a=card.querySelector(sel),b=fresh.querySelector(sel);
-      if(a&&b){
-        if(sel==='.price'||sel==='.actions'){
-          const normalize=node=>{const clone=node.cloneNode(true);for(const link of clone.querySelectorAll('a[href]'))link.setAttribute('href',link.href);for(const link of clone.querySelectorAll('.details'))link.removeAttribute('aria-label');return clone.innerHTML};
-          if(normalize(a)!==normalize(b))a.replaceChildren(...b.childNodes);
-        }else if(a.textContent!==b.textContent)a.textContent=b.textContent;
-      }
+        if(normalized(old)!==normalized(newNode))old.replaceChildren(...newNode.childNodes);
+      }else if(old.textContent!==newNode.textContent)old.textContent=newNode.textContent;
     }
     if(card.className.trim()!==fresh.className.trim())card.className=fresh.className.trim();
     card.removeAttribute('data-static-card');
     return card;
   });
-  const keep=new Set(desired);for(const el of before)if(!keep.has(el))el.remove();
-  desired.forEach((el,i)=>{if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]||null)});
+  const retained=new Set(desired);
+  for(const old of before)if(!retained.has(old))old.remove();
+  desired.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]||null)});
 }
 let lastModalFocus=null;
 const homeTitle=document.title;const homeDescription=document.querySelector('meta[name="description"]')?.content||'';
@@ -311,7 +281,7 @@ async function loadCatalog(){
     if(error)throw error;
     // Preserve the server-rendered order regardless of database collation or response order.
     const initialRank=new Map([...$('grid').querySelectorAll('[data-product-id]')].map((el,i)=>[el.dataset.productId,i]));
-    products=(data||[]).slice().sort((a,b)=>(initialRank.get(a.id)??Number.MAX_SAFE_INTEGER)-(initialRank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));loadingError=false;verifyInitialPhotos();updateCatalogSchema();
+    products=(data||[]).slice().sort((a,b)=>(initialRank.get(a.id)??Number.MAX_SAFE_INTEGER)-(initialRank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));loadingError=false;updateCatalogSchema();
     buildCategories();
     if(!initialDeepLinkHandled){initialDeepLinkHandled=true;const id=new URLSearchParams(location.search).get('producto');if(id&&productById(id))openDetail(id,false)}
   }catch(error){console.error('Catálogo Timeless TCO',error);loadingError=true}finally{clearTimeout(timeout);catalogLoading=false;$('grid').setAttribute('aria-busy','false');if(status)status.textContent=''}
@@ -333,53 +303,14 @@ document.addEventListener('click',event=>{
   const m=event.target.closest('[data-modal-index]');if(m){showImage(Number(m.dataset.modalIndex));return}
   const t=event.target.closest('.thumb[data-image]');
   if(t){
-    const card=t.closest('.card'),media=card?.querySelector('.media');
-    const previous=media?.querySelector('.main-img:not(.photo-entering)');
-    const url=t.dataset.image;
-    if(!card||!media||!previous||!url)return;
-    const absolute=value=>{try{return new URL(value,location.href).href}catch{return value}};
-    // A manual selection takes priority over any pending database reconciliation.
-    card.galleryRevision=(card.galleryRevision||0)+1;
-    if(card.pendingImageObserver){
-      card.pendingImageObserver.disconnect();
-      card.pendingImageObserver=null;
-    }
-    const token=(card.photoChangeToken||0)+1;
-    card.photoChangeToken=token;
-    media.querySelectorAll('.photo-entering').forEach(el=>el.remove());
-    if(absolute(previous.getAttribute('src'))===absolute(url)){
-      card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t));
-      return;
-    }
-    const next=new Image(700,875);
-    next.decoding='async';
-    next.loading='eager';
-    next.alt=t.dataset.alt||previous.alt;
-    next.className='main-img photo-entering';
-    let loaded=false;
-    const commit=()=>{
-      if(loaded||!next.naturalWidth)return;
-      loaded=true;
-      const decoded=typeof next.decode==='function'?next.decode().catch(()=>{}):Promise.resolve();
-      void decoded.then(()=>{
-        if(card.photoChangeToken!==token||!card.isConnected||!previous.isConnected)return;
-        media.querySelectorAll('.photo-entering').forEach(el=>el.remove());
-        media.append(next);
-        card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t));
-        const finish=()=>{
-          if(!next.isConnected||card.photoChangeToken!==token)return;
-          previous.remove();
-          next.classList.remove('photo-entering','photo-on');
-        };
-        next.addEventListener('transitionend',finish,{once:true});
-        requestAnimationFrame(()=>requestAnimationFrame(()=>next.classList.add('photo-on')));
-        setTimeout(finish,260);
-      });
-    };
-    next.onload=commit;
-    next.onerror=()=>{/* Keep the currently visible photograph. */};
-    next.src=url;
-    if(next.complete&&next.naturalWidth)commit();
+    if(catalogLoading||loadingError)return;
+    const card=t.closest('.card'),url=t.dataset.image;
+    const product=productById(card?.dataset.productId);
+    if(!card||!product||!url)return;
+    const allowed=photos(product).map(photo=>absoluteImage(variant(product,photo,'catalog')));
+    if(!allowed.includes(absoluteImage(url)))return;
+    card.selectedPhotoUrl=url;
+    setProductPhoto(card,url,t.dataset.alt||product.name,t);
   }
 });
 $('modal-prev').addEventListener('click',()=>showImage(modalIndex-1));
