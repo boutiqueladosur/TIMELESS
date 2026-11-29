@@ -11,3 +11,9 @@
 .seo-guide .seo-explore{padding-top:14px;border-top:1px solid #e6d6c2}
 .seo-guide .seo-explore a{text-underline-offset:3px}
 @media(max-width:650px){.seo-guide{margin-top:30px;padding:20px 16px}.seo-guide h2{font-size:26px}.seo-guide h3{font-size:22px}}
+
+/* While Supabase confirms current photos, reserve their geometry without
+   showing cached pictures that may have been removed by the administrator. */
+.seo-card img.seo-pending,.seo-gallery img.seo-pending{visibility:hidden}
+.seo-card a,.seo-gallery{background:#f4efe9}
+.seo-gallery img,.seo-card img{min-height:1px}
