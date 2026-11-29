@@ -10,12 +10,13 @@ const cards=[...html.matchAll(/<article class="card"[^>]*data-product-id="([^"]+
 
 test('static storefront displays real current product images rather than transparent GIF placeholders',()=>{
   assert.equal(cards.length,14);
-  for(const [card,id] of cards){
-    const imgs=[...card.matchAll(/<img\b[^>]*src="([^"]+)"/g)].map(x=>x[1]);
+  for(const [index,[card,id]] of cards.entries()){
+    const imgs=[...card.matchAll(/<img\b[^>]*src="([^"]+)"[^>]*>/g)];
     assert.equal(imgs.length,5,'one main image and four thumbnails expected for '+id);
-    for(const src of imgs)assert.match(src,/^https:\/\/nfphzvcwxyfkbucwwlcx\.supabase\.co\/storage\/v1\/object\/public\/product-images\//);
+    for(const item of imgs)assert.match(item[1],/^https:\/\/nfphzvcwxyfkbucwwlcx\.supabase\.co\/storage\/v1\/object\/public\/product-images\//);
     assert.doesNotMatch(card,/data-photo-unverified|data:image\/gif/);
-    assert.match(card,/<img class="main-img"[^>]*loading="eager"/);
+    assert.match(imgs[0][0],new RegExp('loading="'+(index<3?'eager':'lazy')+'"'));
+    for(const thumb of imgs.slice(1))assert.match(thumb[0],/loading="lazy"/);
   }
 });
 
@@ -39,4 +40,16 @@ test('thumbnail selection decodes and overlays a new photo without hiding the ol
 test('card geometry stays fixed while photographs load',()=>{
   assert.match(css,/\.media\{position:relative;[^}]*aspect-ratio:4\/5;[^}]*overflow:hidden\}/);
   assert.doesNotMatch(css,/contain:\s*layout\s+paint/);
+});
+
+
+test('catalog does not skip a stale main photo when thumbnails are current',()=>{
+  assert.match(script,/const validMain=!!img&&list\.some\(/);
+  assert.match(script,/const same=validMain&&/);
+});
+
+test('manual photo selection cancels pending database image swaps',()=>{
+  assert.match(script,/card\.galleryRevision=\(card\.galleryRevision\|\|0\)\+1/);
+  assert.match(script,/card\.pendingImageObserver\.disconnect\(\)/);
+  assert.match(script,/media\.querySelectorAll\('\.photo-entering'\)/);
 });
