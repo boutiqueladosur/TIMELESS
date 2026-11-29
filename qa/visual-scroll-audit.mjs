@@ -52,6 +52,12 @@ try{
  });
  await command('Page.enable');
  await command('Runtime.enable');
+ if(process.env.BLOCK_CATALOG_API==='1'){
+   await command('Network.enable');
+   // A real static first paint must show the photos even when the live CMS
+   // and product API are unavailable. Public Storage image files stay allowed.
+   await command('Network.setBlockedURLs',{urls:['*supabase.co/rest/v1/*']});
+ }
  await command('Page.navigate',{url:'https://www.timelesstco.cl/'});
  const ready=await eventually(async()=>{
   const stats=await evaluate("(()=>{const img=[...document.querySelectorAll('#grid img.main-img')];return{count:img.length,loaded:img.filter(x=>x.complete&&x.naturalWidth>0).length}})()");
@@ -69,7 +75,7 @@ try{
  await sleep(400);
  await screenshot('99-return');
  const final=await evaluate("(()=>({audit:window.__photoAudit,count:document.querySelectorAll('#grid img.main-img').length,loaded:[...document.querySelectorAll('#grid img.main-img')].filter(x=>x.complete&&x.naturalWidth).length}))()");
- const report={ready,scroll,final};
+ const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,scroll,final};
  console.log(JSON.stringify(report,null,2));
  fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
  if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
