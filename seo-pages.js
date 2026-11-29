@@ -3,11 +3,59 @@ const seoPath=p=>PRODUCT_SLUGS[p.id]?'/producto/'+PRODUCT_SLUGS[p.id]+'/':'/?pro
 const db=window.supabase?.createClient('https://nfphzvcwxyfkbucwwlcx.supabase.co','sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS');if(!db)return;const $=id=>document.getElementById(id),money=n=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'}).format(n),price=p=>p.sale_price_clp??p.price_clp,path=seoPath,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),photos=p=>[...(p.product_images||[])].sort((a,b)=>Number(b.is_primary)-Number(a.is_primary)||a.sort_order-b.sort_order),safe=u=>{try{const x=new URL(u);return x.origin==='https://nfphzvcwxyfkbucwwlcx.supabase.co'&&x.pathname.startsWith('/storage/v1/object/public/product-images/')?x.href:''}catch{return''}},kind=document.body.dataset.kind,key=document.body.dataset.key;
 function setText(el,value){const next=String(value??'');if(el&&el.textContent!==next)el.textContent=next}
 function imageReady(url){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{if(typeof img.decode==='function')img.decode().then(resolve,reject);else resolve()};img.onerror=reject;img.src=url})}
-async function patchImage(img,url,alt){if(!img||!url)return;if(img.getAttribute('src')!==url){try{await imageReady(url);if(!img.isConnected)return;img.src=url}catch{return}}if(img.alt!==alt)img.alt=alt}
+async function patchImage(img,url,alt){
+  if(!img||!url)return;
+  if(img.getAttribute('src')===url&&!img.classList.contains('seo-pending')){
+    if(img.alt!==alt)img.alt=alt;
+    return;
+  }
+  const token=(img.photoRevision||0)+1;
+  img.photoRevision=token;
+  try{
+    // Reuse a fully loaded image; never replace a painted bitmap with an empty src.
+    const ready=new Image(700,875);
+    ready.decoding='async';
+    ready.loading=img.loading||'lazy';
+    ready.alt=alt;
+    await new Promise((resolve,reject)=>{
+      ready.onload=resolve;
+      ready.onerror=reject;
+      ready.src=url;
+      if(ready.complete&&ready.naturalWidth)resolve();
+    });
+    if(typeof ready.decode==='function')await ready.decode().catch(()=>{});
+    if(!img.isConnected||img.photoRevision!==token)return;
+    img.replaceWith(ready);
+  }catch(_){/* Leave previous decoded image or neutral placeholder. */}
+}
 async function patchGallery(list,name){const gallery=$('seo-gallery');const urls=list.map(x=>safe(x.detail_url)||safe(x.image_url)).filter(Boolean);const existing=[...gallery.querySelectorAll('img')];if(existing.length===urls.length&&existing.every((img,i)=>img.getAttribute('src')===urls[i])){existing.forEach((img,i)=>{const alt=name+' — fotografía '+(i+1);if(img.alt!==alt)img.alt=alt});return}
-const oldByUrl=new Map(existing.map(img=>[img.getAttribute('src'),img]));const wanted=urls.map((url,i)=>{const found=oldByUrl.get(url);if(found)return found;const img=document.createElement('img');img.width=700;img.height=875;img.alt=name+' — fotografía '+(i+1);img.loading=i?'lazy':'eager';img.decoding='async';img.src=url;return img});
-try{await Promise.all(urls.filter(url=>!oldByUrl.has(url)).map(imageReady))}catch{return}
-const keep=new Set(wanted);for(const img of existing)if(!keep.has(img))img.remove();wanted.forEach((img,i)=>{if(gallery.children[i]!==img)gallery.insertBefore(img,gallery.children[i]||null)})}
+const oldByUrl=new Map(existing.filter(img=>!img.classList.contains('seo-pending')).map(img=>[img.getAttribute('src'),img]));
+const newPhotos=urls.filter(url=>!oldByUrl.has(url));
+let loaded=[];
+try{
+  loaded=await Promise.all(newPhotos.map(url=>new Promise((resolve,reject)=>{
+    const picture=new Image(700,875);
+    picture.decoding='async';
+    picture.onload=()=>{const ready=picture.decode?.().catch(()=>{})||Promise.resolve();void ready.then(()=>resolve(picture))};
+    picture.onerror=reject;
+    picture.src=url;
+    if(picture.complete&&picture.naturalWidth)picture.onload();
+  })));
+}catch{return}
+const byUrl=new Map(loaded.map(img=>[img.getAttribute('src'),img]));
+const wanted=urls.map((url,i)=>{
+  const img=oldByUrl.get(url)||byUrl.get(url);
+  if(!img)return null;
+  img.classList.remove('seo-pending');
+  img.width=700;img.height=875;
+  img.alt=name+' — fotografía '+(i+1);
+  img.loading=i?'lazy':'eager';
+  return img;
+});
+if(wanted.some(x=>!x))return;
+const keep=new Set(wanted);
+for(const img of existing)if(!keep.has(img))img.remove();
+wanted.forEach((img,i)=>{if(gallery.children[i]!==img)gallery.insertBefore(img,gallery.children[i]||null)});
 async function patchCategory(items){const grid=$('seo-grid');const prior=[...grid.querySelectorAll('.seo-card')];const byPath=new Map(prior.map(card=>[new URL(card.querySelector('a').href).pathname,card]));// Keep the exact server-rendered order on refresh; append only genuinely new products.
 const rank=new Map(prior.map((card,index)=>[new URL(card.querySelector('a').href).pathname,index]));
 const ordered=items.slice().sort((a,b)=>(rank.get(path(a))??Number.MAX_SAFE_INTEGER)-(rank.get(path(b))??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));
