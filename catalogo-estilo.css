@@ -91,7 +91,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .footer{background:#13110f;color:#c9c2ba;border-top:1px solid #342f28}
 .footer-inner{max-width:1390px;margin:auto;padding:30px clamp(18px,4.4vw,66px);display:flex;justify-content:space-between;gap:22px;font-size:10px}
 .footer a{text-decoration:underline;text-underline-offset:4px}
-.fab{position:fixed;bottom:23px;right:23px;width:54px;height:54px;display:grid;place-items:center;border-radius:50%;background:#25d366;color:#fff;z-index:45;box-shadow:0 7px 24px #0c6e2d48;font-size:26px}
+
 .modal-layer{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:#15110ec9;padding:18px}
 .product-modal{position:relative;background:var(--cream);border:1px solid var(--line);width:min(950px,100%);max-height:min(92vh,900px);overflow-y:auto;display:grid;grid-template-columns:1.04fr .96fr}
 .modal-media{background:#f2eee8;padding:20px;display:flex;flex-direction:column;min-width:0}
@@ -444,12 +444,41 @@ body.cart-open{overflow:hidden}
   animation:none;
 }
 
-/* Sticky logo and fixed WhatsApp: stable, opaque compositor layers on scroll.
-   The butterfly remains the exact original WebP pixels extracted from the
-   previous SVG container. Avoid filters and blend modes on the fixed UI. */
-.header .brand-symbol{display:block;flex:none;object-fit:contain;filter:none;mix-blend-mode:normal;opacity:1;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden;animation:none;transition:none}
-#whatsapp-fab.fab{display:grid;place-items:center;position:fixed;isolation:isolate;opacity:1;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;animation:none;transition:none}
+/* The header butterfly is a regular static image; no animated transforms. */
+.header .brand-symbol{display:block;flex:none;object-fit:contain;filter:none;mix-blend-mode:normal;opacity:1;transform:none;animation:none;transition:none}
+
+/* The floating WhatsApp action is deliberately 2D and opaque.
+   Do not use translateZ, will-change, opacity animations, blend modes
+   or a transparent shadow: these can cause intermittent compositor flashes. */
+#whatsapp-fab.fab{
+  position:fixed;
+  right:16px;
+  bottom:max(16px,env(safe-area-inset-bottom));
+  z-index:45;
+  display:grid;
+  place-items:center;
+  width:54px;
+  height:54px;
+  padding:0;
+  border:1px solid #b38b4a;
+  border-radius:50%;
+  background:#211b17;
+  color:#f5d39b;
+  box-shadow:none;
+  opacity:1;
+  transform:none;
+  will-change:auto;
+  isolation:auto;
+  filter:none;
+  mix-blend-mode:normal;
+  transition:none;
+  animation:none;
+}
 #whatsapp-fab.fab svg{display:block;width:26px;height:26px;flex:none;pointer-events:none}
-@media(max-width:640px){#whatsapp-fab.fab svg{width:23px;height:23px}}
+#whatsapp-fab.fab:focus-visible{outline:3px solid #d7ad70;outline-offset:3px}
+@media(max-width:640px){
+  #whatsapp-fab.fab{width:44px;height:44px}
+  #whatsapp-fab.fab svg{width:23px;height:23px}
+}
 body.modal-open #whatsapp-fab.fab,body.cart-open #whatsapp-fab.fab{display:none}
 
