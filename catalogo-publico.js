@@ -115,7 +115,8 @@ function syncExistingCards(rows){
   const plans=rows.map((p,i)=>{
     const card=cards[i],list=photos(p),thumbs=[...card.querySelectorAll('.thumb')],img=card.querySelector('.main-img');
     const equal=(a,b)=>{try{return new URL(a,location.href).href===new URL(b,location.href).href}catch{return false}};
-    const same=img&&((list.length>1&&thumbs.length===list.length&&thumbs.every((b,k)=>equal(b.dataset.image,variant(p,list[k],'catalog'))&&equal(b.querySelector('img')?.getAttribute('src'),variant(p,list[k],'thumb'))))||(list.length===1&&!thumbs.length&&equal(img.getAttribute('src'),variant(p,list[0],'catalog'))));
+    const validMain=!!img&&list.some(url=>equal(img.getAttribute('src'),variant(p,url,'catalog')));
+    const same=validMain&&((list.length>1&&thumbs.length===list.length&&thumbs.every((b,k)=>equal(b.dataset.image,variant(p,list[k],'catalog'))&&equal(b.querySelector('img')?.getAttribute('src'),variant(p,list[k],'thumb'))))||(list.length===1&&!thumbs.length));
     return {p,card,same};
   });
   if(plans.some(x=>!x.same))return false;
