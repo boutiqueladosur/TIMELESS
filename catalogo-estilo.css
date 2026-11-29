@@ -451,3 +451,5 @@ body.cart-open{overflow:hidden}
 #whatsapp-fab.fab{display:grid;place-items:center;position:fixed;isolation:isolate;opacity:1;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;animation:none;transition:none}
 #whatsapp-fab.fab svg{display:block;width:26px;height:26px;flex:none;pointer-events:none}
 @media(max-width:640px){#whatsapp-fab.fab svg{width:23px;height:23px}}
+body.modal-open #whatsapp-fab.fab,body.cart-open #whatsapp-fab.fab{display:none}
+
