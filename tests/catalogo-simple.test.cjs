@@ -151,7 +151,8 @@ test('Single category navigation, accessible network completion and stable galle
  assert.match(shop,/<nav[^>]*id="categories"/);
  assert.match(shop,/<div id="grid"[^>]*aria-busy="false"/);
  assert.match(catalog,/finally\{clearTimeout\(timeout\);catalogLoading=false;\$\('grid'\)\.setAttribute\('aria-busy','false'\)/);
- assert.match(catalog,/if\(syncExistingCards\(rows\)\)return/);
+ assert.match(catalog,/reconcileGrid\(markup\)/);
+ assert.doesNotMatch(catalog,/function syncExistingCards\(/);
  const slugs=[...shop.matchAll(/class="details" href="\/producto\/([^/]+)\//g)].map(x=>x[1]);
  assert.ok(slugs.length>0);
  for(const slug of slugs)assert.ok(existsSync('producto/'+slug+'/index.html'));
