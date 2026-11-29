@@ -9,7 +9,7 @@ function from(table){
  async function run(){
   try{
    if(sort.length)params.set('order',sort.join(','));
-   const response=await fetch(origin+'/rest/v1/'+table+'?'+params.toString(),{headers:{apikey:key,Accept:single?'application/vnd.pgrst.object+json':'application/json'},signal:signal||AbortSignal.timeout(12000)});
+   const response=await fetch(origin+'/rest/v1/'+table+'?'+params.toString(),{headers:{apikey:key,Accept:single?'application/vnd.pgrst.object+json':'application/json'},cache:'no-store',signal:signal||AbortSignal.timeout(12000)});
    if(!response.ok)return {data:null,error:new Error('Catalog request failed: '+response.status)};
    return {data:await response.json(),error:null};
   }catch(error){return {data:null,error}}
