@@ -70,18 +70,29 @@ try{
  });
  if(!chromeUI.logoUrl.includes('logo-timeless-mariposa-estable.webp'))throw Error('Legacy SVG is still used for visible logo');
  if(chromeUI.fabPosition!=='fixed')throw Error('WhatsApp must remain fixed during scroll');
+ const fabState=async()=>evaluate("(()=>{const f=document.getElementById('whatsapp-fab');const b=f.getBoundingClientRect();const c=getComputedStyle(f);const x=Math.round(b.left+b.width/2),y=Math.round(b.top+b.height/2);return{top:b.top,left:b.left,width:b.width,height:b.height,position:c.position,opacity:c.opacity,visibility:c.visibility,display:c.display,transform:c.transform,willChange:c.willChange,shadow:c.boxShadow,hit:f.contains(document.elementFromPoint(x,y))}})()");
+ const initialFab=await fabState();
+ const checkFab=(state,step)=>{
+   if(state.display!=='grid'||state.position!=='fixed'||state.opacity!=='1'||state.visibility!=='visible'||state.transform!=='none'||state.willChange!=='auto'||state.shadow!=='none'||!state.hit)
+     throw Error('Floating WhatsApp invisible or compositor CSS unstable at step '+step+': '+JSON.stringify(state));
+   if(Math.abs(state.top-initialFab.top)>.75||Math.abs(state.left-initialFab.left)>.75)
+     throw Error('Floating WhatsApp moved during scroll at step '+step+': '+JSON.stringify(state));
+ };
+ checkFab(initialFab,'initial');
  await screenshot('01-initial');
  const scroll=[];
  for(let i=0;i<=12;i++){
   scroll.push(await evaluate("(()=>{const m=Math.max(0,document.documentElement.scrollHeight-innerHeight);window.scrollTo(0,Math.round(m*"+i+"/12));return{step:"+i+",scrollY,max:m}})()"));
   await sleep(220);
+  scroll[i].fab=await fabState();
+  checkFab(scroll[i].fab,i);
   if(i===6||i===10)await screenshot('scroll-'+i);
  }
  await evaluate("window.scrollTo(0,0)");
  await sleep(400);
  await screenshot('99-return');
  const final=await evaluate("(()=>({audit:window.__photoAudit,count:document.querySelectorAll('#grid img.main-img').length,loaded:[...document.querySelectorAll('#grid img.main-img')].filter(x=>x.complete&&x.naturalWidth).length}))()");
- const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,chromeUI,scroll,final};
+ const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,chromeUI,initialFab,scroll,final};
  console.log(JSON.stringify(report,null,2));
  fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
  if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
