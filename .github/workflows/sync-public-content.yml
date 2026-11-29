@@ -31,6 +31,13 @@ jobs:
         run: |
           node sync-static.mjs
           node sync-catalog.mjs
+      - name: Validate generated public pages before publishing
+        run: |
+          set -e
+          for file in *.js *.mjs; do
+            [ ! -f "$file" ] || node --check "$file"
+          done
+          node --test tests/*.test.cjs
       - name: Publish changed HTML
         run: |
           set -e
