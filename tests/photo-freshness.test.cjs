@@ -69,3 +69,17 @@ test('SEO pages cannot request old product bitmaps before Supabase responds',()=
   assert.match(seoScript,/async function patchImage\(/);
   assert.match(seoScript,/async function patchGallery\(/);
 });
+
+
+test('scrolling never initiates lazy loading or rerenders photos during contact fetch',()=>{
+  assert.match(script,/loading="eager" fetchpriority/);
+  assert.match(script,/alt="" loading="eager" decoding="sync"/);
+  assert.match(script,/picture\.decoding='sync'/);
+  assert.doesNotMatch(script,/loading="'\+\(index<3\?'eager':'lazy'\)/);
+  const contact=script.split('async function loadContact(){')[1]?.split('async function loadCatalog(){')[0];
+  assert.ok(contact);
+  assert.doesNotMatch(contact,/\brender\(\)/);
+  assert.match(css,/#grid \.media > \.main-img\{/);
+  assert.match(css,/isolation:isolate/);
+  assert.match(css,/position:absolute;[\s\S]*?object-fit:contain/);
+});
