@@ -1,0 +1,39 @@
+name: TIMELESS Public Content Sync
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: timeless-public-content-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out published site
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Sync public CMS text and catalog SEO
+        run: |
+          node sync-static.mjs
+          node sync-catalog.mjs
+      - name: Publish changed HTML
+        run: |
+          set -e
+          git add -u -- index.html producto/ bolsos/ carteras/ mochilas/
+          if git diff --cached --quiet; then
+            echo "Supabase and published HTML are already in sync."
+            exit 0
+          fi
+          git config user.name "TIMELESS automated catalog sync"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync current Supabase catalog and CMS snapshots [skip ci]"
+          git push origin HEAD:main
