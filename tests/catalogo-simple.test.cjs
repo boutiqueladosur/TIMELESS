@@ -170,10 +170,10 @@ test('mariposa and WhatsApp stay in stable static layers while scrolling',()=>{
   assert.match(html,/<a class="fab" id="whatsapp-fab"[^>]*href="https:\/\/wa\.me\/56935707722"/);
   assert.match(html,/<svg aria-hidden="true" viewBox="0 0 24 24" width="26"/);
   assert.match(css,/\.header\{background:#fffdf9;/);
-  assert.match(css,/#whatsapp-fab\\.fab\\{[\\s\\S]*?position:fixed;/);
-  assert.match(css,/#whatsapp-fab\\.fab\\{[\\s\\S]*?transform:none;/);
-  assert.match(css,/#whatsapp-fab\\.fab\\{[\\s\\S]*?will-change:auto;/);
-  assert.match(css,/#whatsapp-fab\\.fab\\{[\\s\\S]*?box-shadow:none;/);
-  assert.doesNotMatch(html,/\\.fab\\{background:#211b17!important/);
+  assert.match(css,/#whatsapp-fab\.fab\{[\s\S]*?position:fixed;/);
+  assert.match(css,/#whatsapp-fab\.fab\{[\s\S]*?transform:none;/);
+  assert.match(css,/#whatsapp-fab\.fab\{[\s\S]*?will-change:auto;/);
+  assert.match(css,/#whatsapp-fab\.fab\{[\s\S]*?box-shadow:none;/);
+  assert.doesNotMatch(html,/\.fab\{background:#211b17!important/);
   assert.match(css,/#whatsapp-fab\.fab svg\{display:block/);
 });
