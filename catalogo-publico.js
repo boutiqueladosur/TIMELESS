@@ -83,10 +83,10 @@ function render(){
   const markup=rows.map((p,index)=>{
     const list=photos(p),price=itemPrice(p),regular=Number(p.price_clp)||0,out=Number(p.stock||0)<=0;
     const discount=price>0&&regular>price?Math.round((1-price/regular)*100):0;
-    const thumbs=list.length>1?'<div class="thumbs">'+list.map((url,i)=>'<button type="button" class="thumb '+(i===0?'active':'')+'" data-image="'+esc(variant(p,url,'catalog'))+'" data-alt="'+esc(photoAlt(p,url,i))+'" aria-label="Fotografía '+(i+1)+' de '+esc(p.name)+'"><img src="'+esc(variant(p,url,'thumb'))+'" width="200" height="200" alt="" loading="lazy" decoding="async"></button>').join('')+'</div>':'<div class="thumbs" aria-hidden="true"></div>';
+    const thumbs=list.length>1?'<div class="thumbs">'+list.map((url,i)=>'<button type="button" class="thumb '+(i===0?'active':'')+'" data-image="'+esc(variant(p,url,'catalog'))+'" data-alt="'+esc(photoAlt(p,url,i))+'" aria-label="Fotografía '+(i+1)+' de '+esc(p.name)+'"><img src="'+esc(variant(p,url,'thumb'))+'" width="200" height="200" alt="" loading="eager" decoding="sync"></button>').join('')+'</div>':'<div class="thumbs" aria-hidden="true"></div>';
     return '<article class="card '+(out?'stock-out':'')+'" data-product-id="'+esc(p.id)+'">'
       +'<div class="media">'+(out?'<span class="stock-label">Consultar stock</span>':(p.is_featured?'<span class="feature-label">Destacado</span>':''))
-      +'<img class="main-img" src="'+esc(variant(p,list[0],'catalog'))+'" width="700" height="875" alt="'+esc(list[0]==='assets/logo-timeless-dorado-2026.svg'?'Fotografía pendiente':photoAlt(p,list[0],0))+'" loading="'+(index<3?'eager':'lazy')+'" fetchpriority="'+(index===0?'high':'auto')+'" decoding="async">'
+      +'<img class="main-img" src="'+esc(variant(p,list[0],'catalog'))+'" width="700" height="875" alt="'+esc(list[0]==='assets/logo-timeless-dorado-2026.svg'?'Fotografía pendiente':photoAlt(p,list[0],0))+'" loading="eager" fetchpriority="'+(index<3?'high':'auto')+'" decoding="sync">'
       +(discount?'<span class="discount">-'+discount+'% oferta</span>':'')
       +'</div>'+thumbs
       +'<div class="body"><div class="category">'+esc(category(p))+'</div><h3>'+esc(p.name)+'</h3><div class="desc">'+esc(p.description||'Una pieza de nuestra colección Timeless TCO.')+'</div>'
@@ -107,7 +107,7 @@ function decodeProductPhoto(url,alt){
     const picture=new Image(700,875);
     picture.className='main-img';
     picture.alt=alt||'Fotografía del producto';
-    picture.decoding='async';
+    picture.decoding='sync';
     picture.loading='eager';
     let finished=false;
     picture.onerror=()=>{if(!finished){finished=true;reject(new Error('No se pudo cargar la fotografía'))}};
@@ -274,7 +274,8 @@ async function loadContact(){
     if(/^\d{8,15}$/.test(number))whatsapp=number;
   }catch(error){console.warn('Usando WhatsApp predeterminado',error)}
   for(const id of ['whatsapp-header','whatsapp-link','whatsapp-fab','whatsapp-footer']){const a=$(id);if(a)a.href='https://wa.me/'+whatsapp}
-  if(!catalogLoading){render();renderCart()}
+  // WhatsApp finishes independently: never rebuild or re-evaluate painted gallery cards.
+  if(!catalogLoading)renderCart()
 }
 async function loadCatalog(){
   catalogLoading=true;const status=$('loader');if(status)status.textContent='Actualizando colección…';$('grid').setAttribute('aria-busy','true');
