@@ -1,55 +1,71 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {readFileSync}=require('node:fs');
+const fs=require('node:fs');
 
-const html=readFileSync('index.html','utf8');
-const script=readFileSync('catalogo-publico.js','utf8');
-const css=readFileSync('catalogo-estilo.css','utf8');
+const html=fs.readFileSync('index.html','utf8');
+const script=fs.readFileSync('catalogo-publico.js','utf8');
+const css=fs.readFileSync('catalogo-estilo.css','utf8');
+const seoScript=fs.readFileSync('seo-pages.js','utf8');
+const seoCss=fs.readFileSync('seo-pages.css','utf8');
 const cards=[...html.matchAll(/<article class="card"[^>]*data-product-id="([^"]+)"[\s\S]*?<\/article>/g)];
 
-test('static storefront displays real current product images rather than transparent GIF placeholders',()=>{
+test('home has 14 stable text cards without potentially obsolete image requests',()=>{
   assert.equal(cards.length,14);
-  for(const [index,[card,id]] of cards.entries()){
-    const imgs=[...card.matchAll(/<img\b[^>]*src="([^"]+)"[^>]*>/g)];
-    assert.equal(imgs.length,5,'one main image and four thumbnails expected for '+id);
-    for(const item of imgs)assert.match(item[1],/^https:\/\/nfphzvcwxyfkbucwwlcx\.supabase\.co\/storage\/v1\/object\/public\/product-images\//);
-    assert.doesNotMatch(card,/data-photo-unverified|data:image\/gif/);
-    assert.match(imgs[0][0],new RegExp('loading="'+(index<3?'eager':'lazy')+'"'));
-    for(const thumb of imgs.slice(1))assert.match(thumb[0],/loading="lazy"/);
+  for(const [card,id] of cards){
+    assert.match(card,/class="photo-placeholder"/,'placeholder missing '+id);
+    assert.match(card,/class="thumbs" aria-hidden="true"><\/div>/,'gallery must be empty until verified '+id);
+    assert.doesNotMatch(card,/<img\b/,'stale media must not preload '+id);
   }
+  assert.match(html,/id="grid" class="grid" aria-live="polite" aria-busy="true"/);
 });
 
-test('a catalog refresh does not reset an already visible bitmap',()=>{
-  assert.match(script,/function verifyInitialPhotos\(\)/);
-  const verify=script.split('function verifyInitialPhotos(){')[1].split('function syncExistingCards(rows){')[0];
-  assert.doesNotMatch(verify,/\.src\s*=/);
-  assert.match(script,/oldImg\.replaceWith\(prepared\)/);
-  assert.match(script,/new IntersectionObserver\(/);
-  assert.doesNotMatch(script,/oldImg\.src=defaultSrc/);
+test('a single decoded-photo renderer updates all initial and selected images',()=>{
+  assert.match(script,/function decodeProductPhoto\(url,alt\)/);
+  assert.match(script,/function setProductPhoto\(card,url,alt,button\)/);
+  assert.match(script,/old\.replaceWith\(prepared\)/);
+  assert.match(script,/media\.prepend\(prepared\)/);
+  assert.match(script,/media\.querySelector\('\.photo-placeholder'\)\?\.remove\(\)/);
+  assert.match(script,/function reconcileGrid\(markup\)/);
+  assert.doesNotMatch(script,/function verifyInitialPhotos\(|function syncExistingCards\(|IntersectionObserver|photo-verifying|photo-entering/);
+  assert.doesNotMatch(script,/oldImg\.src=|oldImg\.replaceWith\(/);
 });
 
-test('thumbnail selection decodes and overlays a new photo without hiding the old one',()=>{
-  assert.match(script,/new Image\(700,875\)/);
-  assert.match(script,/media\.append\(next\)/);
-  assert.match(css,/\.main-img\.photo-entering\.photo-on/);
-  assert.doesNotMatch(script,/classList\.add\('photo-verifying'\)/);
-  assert.doesNotMatch(css,/visibility:\s*hidden/);
+test('manual photo selection reads only authorized live catalog URLs',()=>{
+  assert.match(script,/if\(catalogLoading\|\|loadingError\)return/);
+  assert.match(script,/const allowed=photos\(product\)\.map\(/);
+  assert.match(script,/if\(!allowed\.includes\(absoluteImage\(url\)\)\)return/);
+  assert.match(script,/card\.selectedPhotoUrl=url/);
+  assert.match(script,/card\.photoToken!==token/);
 });
 
-test('card geometry stays fixed while photographs load',()=>{
+test('image geometry does not depend on paint containment or blur compositor',()=>{
   assert.match(css,/\.media\{position:relative;[^}]*aspect-ratio:4\/5;[^}]*overflow:hidden\}/);
-  assert.doesNotMatch(css,/contain:\s*layout\s+paint/);
+  assert.match(css,/#grid \.media \.photo-placeholder/);
+  assert.doesNotMatch(css,/contain:\s*layout\s+paint|backface-visibility:\s*hidden|photo-entering/);
+  assert.doesNotMatch(css,/backdrop-filter:blur\(15px\)/);
 });
 
-
-test('catalog does not skip a stale main photo when thumbnails are current',()=>{
-  assert.match(script,/const validMain=!!img&&list\.some\(/);
-  assert.match(script,/const same=validMain&&/);
-});
-
-test('manual photo selection cancels pending database image swaps',()=>{
-  assert.match(script,/card\.galleryRevision=\(card\.galleryRevision\|\|0\)\+1/);
-  assert.match(script,/card\.pendingImageObserver\.disconnect\(\)/);
-  assert.match(script,/media\.querySelectorAll\('\.photo-entering'\)/);
+test('SEO pages cannot request old product bitmaps before Supabase responds',()=>{
+  const files=fs.readdirSync('producto',{withFileTypes:true})
+    .filter(entry=>entry.isDirectory()&&!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/.test(entry.name))
+    .map(entry=>'producto/'+entry.name+'/index.html');
+  assert.equal(files.length,14);
+  for(const file of files){
+    const source=fs.readFileSync(file,'utf8');
+    const gallery=source.match(/<div class="seo-gallery" id="seo-gallery">([\s\S]*?)<\/div>/);
+    assert.ok(gallery,'gallery missing '+file);
+    assert.equal((gallery[1].match(/class="seo-pending"/g)||[]).length,4);
+    assert.doesNotMatch(gallery[1],/<img\s+src=/);
+  }
+  for(const kind of ['bolsos','carteras','mochilas']){
+    const source=fs.readFileSync(kind+'/index.html','utf8');
+    for(const card of source.matchAll(/<article class="seo-card">([\s\S]*?)<\/article>/g)){
+      assert.match(card[1],/class="seo-pending"/);
+      assert.doesNotMatch(card[1],/<img\s+src=/);
+    }
+  }
+  assert.match(seoCss,/\.seo-card img\.seo-pending/);
+  assert.match(seoScript,/async function patchImage\(/);
+  assert.match(seoScript,/async function patchGallery\(/);
 });
