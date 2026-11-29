@@ -338,9 +338,19 @@ document.addEventListener('click',event=>{
     const url=t.dataset.image;
     if(!card||!media||!previous||!url)return;
     const absolute=value=>{try{return new URL(value,location.href).href}catch{return value}};
-    if(absolute(previous.getAttribute('src'))===absolute(url))return;
+    // A manual selection takes priority over any pending database reconciliation.
+    card.galleryRevision=(card.galleryRevision||0)+1;
+    if(card.pendingImageObserver){
+      card.pendingImageObserver.disconnect();
+      card.pendingImageObserver=null;
+    }
     const token=(card.photoChangeToken||0)+1;
     card.photoChangeToken=token;
+    media.querySelectorAll('.photo-entering').forEach(el=>el.remove());
+    if(absolute(previous.getAttribute('src'))===absolute(url)){
+      card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===t));
+      return;
+    }
     const next=new Image(700,875);
     next.decoding='async';
     next.loading='eager';
