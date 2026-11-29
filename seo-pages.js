@@ -56,6 +56,7 @@ if(wanted.some(x=>!x))return;
 const keep=new Set(wanted);
 for(const img of existing)if(!keep.has(img))img.remove();
 wanted.forEach((img,i)=>{if(gallery.children[i]!==img)gallery.insertBefore(img,gallery.children[i]||null)});
+}
 async function patchCategory(items){const grid=$('seo-grid');const prior=[...grid.querySelectorAll('.seo-card')];const byPath=new Map(prior.map(card=>[new URL(card.querySelector('a').href).pathname,card]));// Keep the exact server-rendered order on refresh; append only genuinely new products.
 const rank=new Map(prior.map((card,index)=>[new URL(card.querySelector('a').href).pathname,index]));
 const ordered=items.slice().sort((a,b)=>(rank.get(path(a))??Number.MAX_SAFE_INTEGER)-(rank.get(path(b))??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));
