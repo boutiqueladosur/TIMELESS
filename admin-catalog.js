@@ -203,6 +203,12 @@ $('clean-unused').addEventListener('click',async()=>{
  const refs=new Set(data.flatMap(row=>[row.image_url,row.thumb_url,row.catalog_url,row.detail_url]).filter(Boolean).map(storagePathFromUrl).filter(Boolean));
  const paths=["9418d6d0-8335-46b8-8d17-264250ada776/28b6ea1f-8f66-4bbd-9a1b-fa47dda5ad6a.png","bcbba5f6-34d4-46f1-96b6-5624508c3b1e/cb5e9600-12ec-4ee7-abcb-d067f1d221b1.png","31f1a2fd-ab0c-458a-8b85-0bed7d7d6df4/0d5320b7-8d7e-42d2-a59d-960420b67e1d.png"].filter(path=>!refs.has(path));
  if(!paths.length){status.textContent='No hay archivos sobrantes para eliminar.';return}
+ // These fixed legacy files could still be referenced outside the product table.
+ // Require an explicit confirmation before any irreversible storage deletion.
+ if(!confirm('Se eliminarán '+paths.length+' archivos de forma permanente:\\n\\n'+paths.join('\\n')+'\\n\\n¿Confirmas que no aparecen en ninguna publicación?')){
+   status.textContent='Limpieza cancelada. No se eliminó ningún archivo.';
+   return;
+ }
  const {data:removed,error:removeError}=await db.storage.from(BUCKET).remove(paths);if(removeError)throw removeError;
  status.textContent='Archivos eliminados: '+(removed?.length||0)+'. Las fotografías vinculadas se conservaron.';
  }catch(e){console.error('Limpieza',e);status.textContent='No se pudo completar la limpieza.'}finally{btn.disabled=false}
