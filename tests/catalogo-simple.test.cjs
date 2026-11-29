@@ -157,3 +157,19 @@ test('Single category navigation, accessible network completion and stable galle
  assert.ok(slugs.length>0);
  for(const slug of slugs)assert.ok(existsSync('producto/'+slug+'/index.html'));
 });
+
+
+test('mariposa and WhatsApp stay in stable static layers while scrolling',()=>{
+  const html=fs.readFileSync('index.html','utf8');
+  const css=fs.readFileSync('catalogo-estilo.css','utf8');
+  const icon=fs.readFileSync('assets/logo-timeless-mariposa-estable.webp');
+  assert.equal(icon.toString('ascii',0,4),'RIFF');
+  assert.equal(icon.toString('ascii',8,12),'WEBP');
+  assert.match(html,/<img class="brand-symbol" src="assets\/logo-timeless-mariposa-estable\.webp"/);
+  assert.match(html,/<img class="story-logo" src="assets\/logo-timeless-mariposa-estable\.webp"/);
+  assert.match(html,/<a class="fab" id="whatsapp-fab"[^>]*href="https:\/\/wa\.me\/56935707722"/);
+  assert.match(html,/<svg aria-hidden="true" viewBox="0 0 24 24" width="26"/);
+  assert.match(css,/\.header\{background:#fffdf9;/);
+  assert.match(css,/#whatsapp-fab\.fab\{display:grid;place-items:center;position:fixed;isolation:isolate/);
+  assert.match(css,/#whatsapp-fab\.fab svg\{display:block/);
+});

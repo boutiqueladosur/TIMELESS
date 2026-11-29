@@ -118,7 +118,7 @@ body.modal-open{overflow:hidden}
 :root{--ink:#100f0e;--muted:#72685e;--cream:#fffaf4;--sand:#f7ecdf;--gold:#c17b25;--gold-ink:#9d6018;--line:#e6d6c0;--paper:#fffdf9;--black:#101010}
 body{background:linear-gradient(180deg,#fffefc 0%,#fff8ef 100%)}
 .announcement{background:#101010;color:#f6e6d3}
-.header{background:rgba(255,253,249,.96);border-bottom:1px solid #e6ccaa}
+.header{background:#fffdf9;border-bottom:1px solid #e6ccaa;isolation:isolate;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .brand{gap:8px;white-space:nowrap}
 .brand-symbol{height:52px;width:52px;display:block;object-fit:contain}
 .brand-wordmark{font:500 clamp(29px,3vw,43px)/1 Georgia,'Times New Roman',serif;letter-spacing:.015em;color:#0c0c0c}
@@ -443,3 +443,11 @@ body.cart-open{overflow:hidden}
   transition:none;
   animation:none;
 }
+
+/* Sticky logo and fixed WhatsApp: stable, opaque compositor layers on scroll.
+   The butterfly remains the exact original WebP pixels extracted from the
+   previous SVG container. Avoid filters and blend modes on the fixed UI. */
+.header .brand-symbol{display:block;flex:none;object-fit:contain;filter:none;mix-blend-mode:normal;opacity:1;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden;animation:none;transition:none}
+#whatsapp-fab.fab{display:grid;place-items:center;position:fixed;isolation:isolate;opacity:1;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform;animation:none;transition:none}
+#whatsapp-fab.fab svg{display:block;width:26px;height:26px;flex:none;pointer-events:none}
+@media(max-width:640px){#whatsapp-fab.fab svg{width:23px;height:23px}}
