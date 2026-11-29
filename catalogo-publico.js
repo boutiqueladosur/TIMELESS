@@ -125,6 +125,11 @@ function setProductPhoto(card,url,alt,button){
   const media=card.querySelector('.media'),current=media?.querySelector('img.main-img');
   if(!media||!url)return;
   if(current&&absoluteImage(current.getAttribute('src'))===absoluteImage(url)){
+    // Selecting the already visible photo must cancel a different photo in flight.
+    if(card.requestedPhotoUrl&&absoluteImage(card.requestedPhotoUrl)!==absoluteImage(url)){
+      card.photoToken=(card.photoToken||0)+1;
+      card.requestedPhotoUrl=null;
+    }
     if(current.alt!==alt)current.alt=alt;
     if(button)card.querySelectorAll('.thumb').forEach(b=>b.classList.toggle('active',b===button));
     return;
