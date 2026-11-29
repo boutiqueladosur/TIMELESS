@@ -76,5 +76,8 @@ try{
 }finally{
  ws?.close();
  chrome.kill();
- fs.rmSync(dir,{force:true,recursive:true});
+ // Chrome may still be flushing its profile after SIGTERM; do not report a
+ // false product-image failure because a temporary test folder is still busy.
+ try{fs.rmSync(dir,{force:true,recursive:true,maxRetries:12,retryDelay:250})}
+ catch(error){console.warn('Temporary Chrome profile cleanup:',error.code)}
 }
