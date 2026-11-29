@@ -1,0 +1,80 @@
+/** Real Chromium scroll smoke test; run in GitHub Actions. */
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'time-cdp-'));
+fs.mkdirSync('visual-scroll-artifacts',{recursive:true});
+const port=19315;
+const chrome=spawn(process.env.CHROME_BIN||'/usr/bin/google-chrome',
+ ['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size=1400,900',
+ '--force-device-scale-factor=1','--remote-debugging-port='+port,'--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
+let ws,nextId=0;
+const pending=new Map();
+const command=(method,params={})=>new Promise((resolve,reject)=>{
+ const id=++nextId;
+ const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout '+method))},15000);
+ pending.set(id,{resolve,reject,timer});
+ ws.send(JSON.stringify({id,method,params}));
+});
+const evaluate=async expression=>{
+ const reply=await command('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+ if(reply.error||reply.result?.exceptionDetails)throw Error('Browser exception: '+JSON.stringify(reply));
+ return reply.result?.result?.value;
+};
+async function eventually(fn,timeout=40000){
+ const start=Date.now();
+ while(Date.now()-start<timeout){
+  try{const value=await fn();if(value)return value}catch{}
+  await sleep(350);
+ }
+ throw Error('Browser page or images did not become ready');
+}
+const screenshot=async name=>{
+ const data=(await command('Page.captureScreenshot',{format:'png',fromSurface:true})).result.data;
+ fs.writeFileSync('visual-scroll-artifacts/'+name+'.png',Buffer.from(data,'base64'));
+};
+try{
+ const endpoint=await eventually(async()=>{
+  const result=await fetch('http://127.0.0.1:'+port+'/json/list');
+  return (await result.json()).find(item=>item.type==='page')?.webSocketDebuggerUrl;
+ },15000);
+ ws=new WebSocket(endpoint);
+ await new Promise((resolve,reject)=>{
+  ws.addEventListener('open',resolve,{once:true});
+  ws.addEventListener('error',reject,{once:true});
+ });
+ ws.addEventListener('message',event=>{
+  const message=JSON.parse(event.data);
+  const task=pending.get(message.id);
+  if(task){clearTimeout(task.timer);pending.delete(message.id);task.resolve(message)}
+ });
+ await command('Page.enable');
+ await command('Runtime.enable');
+ await command('Page.navigate',{url:'https://www.timelesstco.cl/'});
+ const ready=await eventually(async()=>{
+  const stats=await evaluate("(()=>{const img=[...document.querySelectorAll('#grid img.main-img')];return{count:img.length,loaded:img.filter(x=>x.complete&&x.naturalWidth>0).length}})()");
+  return stats?.count===14&&stats.loaded===14?stats:null;
+ });
+ await evaluate("(()=>{window.__photoAudit={src:0,removed:0};new MutationObserver(ms=>{for(const m of ms){if(m.type==='attributes'&&m.target.matches?.('img.main-img'))window.__photoAudit.src++;if(m.type==='childList')for(const n of m.removedNodes)if(n.matches?.('img.main-img'))window.__photoAudit.removed++}}).observe(document.getElementById('grid'),{subtree:true,childList:true,attributes:true,attributeFilter:['src']})})()");
+ await screenshot('01-initial');
+ const scroll=[];
+ for(let i=0;i<=12;i++){
+  scroll.push(await evaluate("(()=>{const m=Math.max(0,document.documentElement.scrollHeight-innerHeight);window.scrollTo(0,Math.round(m*"+i+"/12));return{step:"+i+",scrollY,max:m}})()"));
+  await sleep(220);
+  if(i===6||i===10)await screenshot('scroll-'+i);
+ }
+ await evaluate("window.scrollTo(0,0)");
+ await sleep(400);
+ await screenshot('99-return');
+ const final=await evaluate("(()=>({audit:window.__photoAudit,count:document.querySelectorAll('#grid img.main-img').length,loaded:[...document.querySelectorAll('#grid img.main-img')].filter(x=>x.complete&&x.naturalWidth).length}))()");
+ const report={ready,scroll,final};
+ console.log(JSON.stringify(report,null,2));
+ fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
+ if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
+}finally{
+ ws?.close();
+ chrome.kill();
+ fs.rmSync(dir,{force:true,recursive:true});
+}
