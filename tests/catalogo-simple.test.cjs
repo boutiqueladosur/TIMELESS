@@ -160,9 +160,9 @@ test('Single category navigation, accessible network completion and stable galle
 
 
 test('mariposa and WhatsApp stay in stable static layers while scrolling',()=>{
-  const html=fs.readFileSync('index.html','utf8');
-  const css=fs.readFileSync('catalogo-estilo.css','utf8');
-  const icon=fs.readFileSync('assets/logo-timeless-mariposa-estable.webp');
+  const html=readFileSync('index.html','utf8');
+  const css=readFileSync('catalogo-estilo.css','utf8');
+  const icon=readFileSync('assets/logo-timeless-mariposa-estable.webp');
   assert.equal(icon.toString('ascii',0,4),'RIFF');
   assert.equal(icon.toString('ascii',8,12),'WEBP');
   assert.match(html,/<img class="brand-symbol" src="assets\/logo-timeless-mariposa-estable\.webp"/);
