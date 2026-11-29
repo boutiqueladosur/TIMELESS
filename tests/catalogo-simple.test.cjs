@@ -149,7 +149,7 @@ test('Catalog has a retry action for Supabase failures',()=>{
 test('Single category navigation, accessible network completion and stable galleries',()=>{
  assert.equal((shop.match(/id="categories"/g)||[]).length,1);
  assert.match(shop,/<nav[^>]*id="categories"/);
- assert.match(shop,/<div id="grid"[^>]*aria-busy="false"/);
+ assert.match(shop,/<div id="grid"[^>]*aria-busy="true"/);
  assert.match(catalog,/finally\{clearTimeout\(timeout\);catalogLoading=false;\$\('grid'\)\.setAttribute\('aria-busy','false'\)/);
  assert.match(catalog,/reconcileGrid\(markup\)/);
  assert.doesNotMatch(catalog,/function syncExistingCards\(/);
