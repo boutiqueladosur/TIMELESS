@@ -157,6 +157,8 @@
   const status = (msg) => {
     const el = $('site-status');
     if (el) el.textContent = msg;
+    const loading = $('site-load-status');
+    if (loading && admin.hidden) loading.textContent = msg;
   };
 
   let current = {};
@@ -182,7 +184,7 @@
     box.append(wrap);
   }
 
-  function render() {
+  async function render() {
     $('site-hero-color').value = /^#[0-9a-f]{6}$/i.test(draft.hero_color || '') ? draft.hero_color : '#211912';
     $('site-hero-size').value = String(core.clampHeroSize(draft.hero_size));
 
@@ -192,11 +194,13 @@
     for (const key of ['instagram', 'facebook']) {
       $(`site-${key}`).value = draft[key] ?? defaults[key];
     }
-    for (const key of ['logo', 'banner']) {
+    await Promise.all(['logo', 'banner'].map(async (key) => {
       const validBanner = key !== 'banner' || draft.banner_text_free === true;
-      $(`site-preview-${key}`).src = safeImage(draft[key]) && validBanner ? draft[key] : defaults[key];
+      const img = $(`site-preview-${key}`);
+      img.src = safeImage(draft[key]) && validBanner ? draft[key] : defaults[key];
+      try { await img.decode(); } catch { img.src = defaults[key]; try { await img.decode(); } catch { /* Neutral background remains if unavailable. */ } }
       $(`site-file-${key}`).value = '';
-    }
+    }));
   }
 
   async function load() {
@@ -226,7 +230,7 @@
     stamp = data?.updated_at ?? null;
     draft = { ...current };
 
-    render();
+    await render();
     ready = true;
     status('Configuración cargada.');
   }
@@ -398,8 +402,15 @@
 
   $('site-open').addEventListener('click', () => {
     if (core.locks.isBusy()) return;
-    admin.hidden = false;
-    void runSiteOperation('site-load', load);
+    const open = $('site-open');
+    const loading = $('site-load-status');
+    if (!admin.hidden) return;
+    open.disabled = true;
+    if (loading) { loading.hidden = false; loading.textContent = 'Cargando editor…'; }
+    void runSiteOperation('site-load', async () => { await load(); admin.hidden = false; }).finally(() => {
+      open.disabled = false;
+      if (loading && ready) loading.hidden = true;
+    });
   });
 
   $('site-close').addEventListener('click', () => {
@@ -408,6 +419,9 @@
       return;
     }
     admin.hidden = true;
+    ready = false;
+    previewData = null;
+    if (previewFrame) previewFrame.hidden = true;
   });
 
   $('site-save').addEventListener('click', () => {
