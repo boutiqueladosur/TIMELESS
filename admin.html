@@ -29,7 +29,13 @@ body{background:linear-gradient(150deg,#fffefd,#fff5e9);color:var(--ink)}
 </style>
 </head>
 <body>
-<div id="login-view" class="login-wrap">
+<div id="auth-loading" class="login-wrap">
+ <div role="status" aria-live="polite" style="text-align:center">
+  <p id="auth-status" class="muted">Verificando sesión…</p>
+  <button id="auth-retry" type="button" class="btn secondary hidden">Reintentar</button>
+ </div>
+</div>
+<div id="login-view" class="login-wrap hidden">
   <form id="login-form" class="login-card">
     <div class="brand"><div class="mark mark-butterfly"><img src="assets/logo-timeless-dorado-2026.svg" alt=""></div><div><h1>Timeless TCO</h1><small>Acceso restringido</small></div></div>
     <p class="muted">Ingresa con la cuenta administradora de Supabase.</p>
@@ -77,7 +83,7 @@ body{background:linear-gradient(150deg,#fffefd,#fff5e9);color:var(--ink)}
 </div>
 <div id="toast" class="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0"></script>
-<script src="admin-catalog.js?v=20261201-image-delete"></script>
+<script src="admin-catalog.js?v=20261201-auth-state"></script>
 <script src="security-admin.js?v=20261106-catalog-only"></script>
 
 <script src="site-content.js?v=slug2026"></script>
