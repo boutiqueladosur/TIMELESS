@@ -360,16 +360,22 @@ export async function installSupabaseMocks(page, options = {}) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
     }
 
+    if (pathName === '/rest/v1/rpc/get_site_content_previous') {
+      const allowed = state.authenticated && role === 'admin' && state.aal === 'aal2';
+      return route.fulfill({status: allowed ? 200 : state.authenticated ? 403 : 401, contentType:'application/json', body:JSON.stringify(allowed ? state.siteContent.previous_content ?? null : {code:'42501',message:'Acceso denegado: se requiere rol admin y MFA aal2'})});
+    }
+
     if (pathName.includes('/rest/v1/site_content')) {
       if (method === 'GET') {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(singleObj ? state.siteContent : [state.siteContent])
-        });
+        const columns = (url.searchParams.get('select') || '*').split(',');
+        if (columns.includes('*') || columns.includes('previous_content')) return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({code:'42501',message:'Direct history read denied'})});
+        const row = Object.fromEntries(columns.map(k => [k, state.siteContent[k]]));
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(singleObj ? row : [row])});
       }
       if (method === 'PATCH') {
+        if (!state.authenticated || role !== 'admin' || state.aal !== 'aal2') return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({code:'42501',message:'Access denied'})});
         const body = JSON.parse(req.postData() || '{}');
+        if (url.searchParams.get('updated_at') !== 'eq.' + state.siteContent.updated_at) return route.fulfill({status:200,contentType:'application/json',body:'[]'});
         state.siteContent = {
           ...state.siteContent,
           previous_content: state.siteContent.content,
