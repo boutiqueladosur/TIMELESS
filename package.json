@@ -1,0 +1,14 @@
+{
+  "name": "timeless-tco-admin-v2",
+  "version": "2.0.0-alpha",
+  "private": true,
+  "scripts": {
+    "test:unit": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.50.0",
+    "@supabase/supabase-js": "2.118.0",
+    "http-server": "14.1.1"
+  }
+}
