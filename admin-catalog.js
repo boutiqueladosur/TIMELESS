@@ -176,6 +176,7 @@ async function saveProduct(e){
  }catch(error){console.warn('Validación del producto',error);toast(error.message||'Revisa los datos del producto')}
 }
 async function setPrimary(imageId){
+ if(saving)return;
  if(!editing||!editing.product_images?.some(img=>img.id===imageId))return toast('Selecciona una imagen de este producto.');
  try{
   await requireMfa();
@@ -186,7 +187,55 @@ async function setPrimary(imageId){
   toast('Fotografía principal actualizada.');
  }catch(err){console.error('Imagen principal',err);toast('No se pudo cambiar la imagen principal. Inténtalo nuevamente.')}
 }
-async function deleteImage(imageId){if(!editing)return;const img=(editing.product_images||[]).find(x=>x.id===imageId);if(!img||!confirm('¿Eliminar esta imagen?'))return;try{await requireMfa();const path=storagePathFromUrl(img.image_url);const paths=[path,...[img.thumb_url,img.catalog_url,img.detail_url].map(storagePathFromUrl)].filter(Boolean);const {error}=await db.from('product_images').delete().eq('id',imageId).eq('product_id',editing.id);if(error)throw error;if(paths.length){const {error:se}=await db.storage.from(BUCKET).remove(paths);if(se)console.warn(se)}await loadAll();editing=products.find(p=>p.id===editing.id);if(editing&&editing.product_images?.length&&!editing.product_images.some(x=>x.is_primary)){const first=[...editing.product_images].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))[0];const {error:prErr}=await db.rpc('set_product_primary_image',{p_product_id:editing.id,p_image_id:first.id});if(prErr)throw prErr;await loadAll();editing=products.find(p=>p.id===editing.id)}renderImages(editing);renderPendingImages();toast('Imagen eliminada.')}catch(err){console.error(err);toast('No se pudo eliminar la imagen.')}}
+async function deleteImage(imageId){
+ if(saving||!editing)return;
+ const productId=editing.id, img=(editing.product_images||[]).find(x=>x.id===imageId);
+ if(!img||!confirm('¿Eliminar esta imagen?'))return;
+ saving=true;$('save-product').disabled=true;
+ $('existing-images').querySelectorAll('button').forEach(b=>b.disabled=true);
+ let deleted=false,cleanupFailed=false,primaryFailed=false;
+ try{
+  await requireMfa();
+  const {data:removed,error}=await db.from('product_images').delete().eq('id',imageId).eq('product_id',productId).select('id');
+  if(error)throw error;
+  if(removed?.length!==1)throw Error('No se confirmó la eliminación. Revisa tu sesión y permisos.');
+  deleted=true;
+  // Never remove a file that is still referenced by another catalogue record.
+  const fields=['image_url','thumb_url','catalog_url','detail_url'];
+  const paths=[...new Set(fields.map(k=>storagePathFromUrl(img[k])).filter(Boolean))].filter(path=>path.startsWith(productId+'/'));
+  if(paths.length){
+   try{
+    const {data:refs,error:refError}=await db.from('product_images').select(fields.join(','));
+    if(refError)throw refError;
+    const used=new Set((refs||[]).flatMap(row=>fields.map(k=>storagePathFromUrl(row[k]))).filter(Boolean));
+    const unused=paths.filter(path=>!used.has(path));
+    if(unused.length){
+     const {error:storageError}=await db.storage.from(BUCKET).remove(unused);
+     if(storageError)throw storageError;
+    }
+   }catch(e){cleanupFailed=true;console.warn('Limpieza de almacenamiento pendiente',e)}
+  }
+  const {data:remaining,error:readError}=await db.from('product_images').select('id,is_primary,sort_order').eq('product_id',productId).order('sort_order').order('id');
+  if(readError)throw readError;
+  if(remaining.some(row=>row.id===imageId))throw Error('La imagen todavía aparece en el catálogo.');
+  if(remaining.length&&!remaining.some(row=>row.is_primary)){
+   const {error:primaryError}=await db.rpc('set_product_primary_image',{p_product_id:productId,p_image_id:remaining[0].id});
+   if(primaryError){primaryFailed=true;console.warn('Imagen principal pendiente',primaryError)}
+  }
+  await loadAll();
+  if(editing?.id===productId){editing=products.find(p=>p.id===productId)||null;renderImages(editing);renderPendingImages()}
+  toast(cleanupFailed?'Imagen retirada del catálogo; limpieza del archivo pendiente.':primaryFailed?'Imagen eliminada; selección de principal pendiente.':'Imagen eliminada correctamente.');
+ }catch(err){
+  console.error('Eliminar imagen',err);
+  if(deleted){
+   try{await loadAll();if(editing?.id===productId){editing=products.find(p=>p.id===productId)||null;renderImages(editing);renderPendingImages()}}catch(_){}
+   toast('Imagen retirada; no se pudo completar la actualización del panel.');
+  }else toast(err.message||'No se pudo eliminar la imagen.');
+ }finally{
+  saving=false;$('save-product').disabled=false;
+  $('existing-images').querySelectorAll('button').forEach(b=>b.disabled=false);
+ }
+}
 async function toggleProduct(id){const p=products.find(x=>x.id===id);if(!p)return;try{await requireMfa();const {error}=await db.from('products').update({is_active:!p.is_active,updated_at:new Date().toISOString()}).eq('id',id);if(error)throw error;await loadAll();toast(p.is_active?'Producto ocultado.':'Producto activado.')}catch(err){console.error('Estado de producto',err);toast(err.message||'No se pudo actualizar el producto.')}}
 async function adjustStock(){const product=editing;if(!product?.id)return toast('Guarda el producto antes de cargar existencias.');const raw=$('stock-quantity').value,quantity=Number(raw);if(!/^[0-9]+$/.test(raw)||!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return toast('Ingresa una cantidad entera entre 1 y 10.000.');const movement_type=$('stock-operation').value;if(!['entry','unavailable'].includes(movement_type))return toast('Operación inválida.');if(movement_type==='unavailable'&&quantity>Number(product.stock||0))return toast('No puedes descontar más unidades que las existentes.');const button=$('apply-stock');button.disabled=true;try{const {data:aal,error:aalError}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(aalError)throw aalError;if(aal?.currentLevel!=='aal2')throw new Error('Verifica tu segundo factor antes de modificar el stock.');const {error}=await db.from('inventory_movements').insert({product_id:product.id,movement_type,quantity_delta:movement_type==='entry'?quantity:-quantity,note:'Ajuste manual desde editor Timeless TCO'});if(error)throw error;await loadAll();editing=products.find(p=>p.id===product.id)||null;if(editing){$('stock').value=editing.stock??0;$('stock-quantity').value='1';renderImages(editing)}toast('Stock actualizado.')}catch(error){console.error('Stock',error);toast(error.message||'No se pudo modificar el stock.')}finally{button.disabled=false}}
 async function saveWhatsapp(){const number=String($('whatsapp-number').value||'').replace(/\D/g,'');if(!/^\d{8,15}$/.test(number))return toast('Ingresa un número válido con código de país.');$('save-whatsapp').disabled=true;try{await requireMfa();const {error}=await db.from('store_settings').update({whatsapp_number:number,updated_at:new Date().toISOString()}).eq('id',1);if(error)throw error;$('whatsapp-number').value=number;toast('WhatsApp actualizado.')}catch(err){console.error(err);toast(err.message||'No se pudo actualizar WhatsApp.')}finally{$('save-whatsapp').disabled=false}}
