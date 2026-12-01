@@ -23,6 +23,18 @@ jobs:
           test -s node_modules/@supabase/supabase-js/dist/umd/supabase.js
           cp node_modules/@supabase/supabase-js/dist/umd/supabase.js tests/e2e/vendor/supabase-js.global.js
           npx --no-install playwright install --with-deps chromium
+      - name: Detailed npm audit
+        run: |
+          mkdir -p audit-report
+          npm audit --json > audit-report/npm-audit.json || true
+          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync("audit-report/npm-audit.json","utf8")); if(a.error||!a.vulnerabilities) throw Error("Audit unavailable"); console.log(JSON.stringify({metadata:a.metadata,vulnerabilities:a.vulnerabilities},null,2))'
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-v2-npm-audit
+          path: audit-report/npm-audit.json
+          if-no-files-found: warn
       - name: Browser tests
         run: npm run test:e2e -- --config=playwright.config.js
       - name: Upload test report
