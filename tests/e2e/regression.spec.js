@@ -34,3 +34,49 @@ test.describe('Estabilidad, parpadeos y errores de JavaScript', () => {
   });
 });
 
+
+test('mantiene indicadores neutros y catálogo en carga hasta recibir datos', async ({page}) => {
+  await installSupabaseMocks(page);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/rest/v1/products?**', async route => {
+    await gate;
+    await route.fallback();
+  });
+  try {
+    await page.goto('/admin.html');
+    await expect(page.locator('#app-view')).toBeVisible();
+    for (const id of ['products','active','stock','low']) await expect(page.locator('#stat-'+id)).toHaveText('—');
+    await expect(page.locator('#products')).toHaveAttribute('aria-busy','true');
+    await expect(page.locator('#products .catalog-skeleton')).toHaveCount(3);
+    await expect(page.locator('#products')).not.toContainText('No hay productos');
+  } finally { release(); }
+  await expect(page.locator('#stat-products')).toHaveText('1');
+  await expect(page.locator('#products')).toHaveAttribute('aria-busy','false');
+  await expect(page.locator('#products')).toContainText('Bandolera Sur');
+});
+
+test('mantiene editor oculto hasta completar carga y decodificación', async ({page}) => {
+  await installSupabaseMocks(page);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/rest/v1/rpc/get_site_content_previous', async route => {
+    await gate;
+    await route.fallback();
+  });
+  await page.goto('/admin.html');
+  await expect(page.locator('#app-view')).toBeVisible();
+  try {
+    await page.click('#site-open');
+    await expect(page.locator('#site-load-status')).toBeVisible();
+    await expect(page.locator('#site-edit')).toBeHidden();
+  } finally { release(); }
+  await expect(page.locator('#site-edit')).toBeVisible();
+  await expect(page.locator('#site-hero_title')).toHaveValue('Eslogan inicial');
+  for (const id of ['logo','banner']) {
+    const img = page.locator('#site-preview-'+id);
+    await expect(img).toHaveCSS('background-color','rgb(242, 238, 232)');
+    expect(await img.evaluate(el => el.complete && el.naturalWidth > 0)).toBe(true);
+  }
+  await expect(page.locator('#site-load-status')).toBeHidden();
+});
