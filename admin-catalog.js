@@ -4,17 +4,18 @@
 const SUPABASE_URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const BUCKET='product-images';
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const core=window.TimelessCore;
+const db=core.getSupabaseClient();
 const $=id=>document.getElementById(id);
 let products=[],categories=[],editing=null,toastTimer,saving=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const money=v=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(v)||0);
 const slugify=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100);
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2400)}
-function syncDiscountFromPercent(){const normal=Number($('price').value),pct=Number($('discount-percent').value);if(!$('discount-percent').value){$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!Number.isFinite(normal)||normal<=0){$('discount-help').textContent='Ingresa primero el precio normal.';return}if(!Number.isFinite(pct)||pct<0||pct>100){$('discount-help').textContent='El descuento debe estar entre 0% y 100%.';return}const sale=Math.round(normal*(1-pct/100));$('sale-price').value=sale;$('discount-help').textContent=`Precio oferta: ${money(sale)} · Ahorras ${money(normal-sale)}`}
-function syncDiscountFromPrice(){const normal=Number($('price').value),raw=$('sale-price').value,sale=Number(raw);if(!raw||!Number.isFinite(normal)||normal<=0||!Number.isFinite(sale)||sale<0||sale>normal){if(!raw)$('discount-percent').value='';return}const pct=Math.round((1-sale/normal)*100);$('discount-percent').value=pct;$('discount-help').textContent=pct>0?`Descuento aplicado: ${pct}% · Ahorras ${money(normal-sale)}`:'Sin descuento aplicado.'}
+function syncDiscountFromPercent(){const normal=Number($('price').value),pct=Number($('discount-percent').value);if(!$('discount-percent').value){$('sale-price').value='';$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!Number.isFinite(normal)||normal<=0){$('sale-price').value='';$('discount-help').textContent='Ingresa primero el precio normal.';return}if(!Number.isFinite(pct)||pct<0||pct>100){$('sale-price').value='';$('discount-help').textContent='El descuento debe estar entre 0% y 100%.';return}const sale=Math.round(normal*(1-pct/100));$('sale-price').value=sale;$('discount-help').textContent=`Precio oferta: ${money(sale)} · Ahorras ${money(normal-sale)}`}
+function syncDiscountFromPrice(){const normal=Number($('price').value),raw=$('sale-price').value,sale=Number(raw);if(!raw||!Number.isFinite(normal)||normal<=0||!Number.isFinite(sale)||sale<0||sale>normal){$('discount-percent').value='';$('discount-help').textContent=raw?'Revisa el precio de oferta.':'Opcional · se calcula automáticamente.';return}const pct=Math.round((1-sale/normal)*100);$('discount-percent').value=pct;$('discount-help').textContent=pct>0?`Descuento aplicado: ${pct}% · Ahorras ${money(normal-sale)}`:'Sin descuento aplicado.'}
 function adminRole(user){return user?.app_metadata?.role==='admin'}
-async function requireMfa(){const {data,error}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(error)throw error;if(data?.currentLevel!=='aal2')throw new Error('Confirma el segundo factor de seguridad antes de modificar productos.')}
+async function requireMfa(){return window.TimelessSecurity.requireAal2()}
 function setAuthView(state){
  $('auth-loading')?.classList.toggle('hidden',state!=='checking');
  $('login-view').classList.toggle('hidden',state!=='login');
@@ -70,18 +71,10 @@ const photoInputs=Array.from({length:4},(_,i)=>$('photo-'+(i+1)));
 function pendingFiles(){return photoInputs.flatMap(input=>Array.from(input.files||[]))}
 function renderPendingImages(){const count=editing?.product_images?.length||0;$('pending-images').textContent=count+' guardadas · '+pendingFiles().length+' nuevas · máximo 4';photoInputs.forEach((input,i)=>{input.disabled=i>=Math.max(0,4-count);$('clear-photo-'+(i+1)).disabled=input.disabled})}
 photoInputs.forEach((input,i)=>{input.addEventListener('change',()=>{try{validateImageFiles(pendingFiles())}catch(e){input.value='';toast(e.message)}renderPendingImages()});$('clear-photo-'+(i+1)).addEventListener('click',()=>{input.value='';renderPendingImages()})});
-function openEditor(p=null){photoInputs.forEach(input=>input.value='');editing=p;$('editor-title').textContent=p?'Editar producto':'Nuevo producto';$('product-id').value=p?.id||'';$('name').value=p?.name||'';$('sku').value=p?.sku||'';$('category').value=p?.category_id||'';$('stock').value=p?.stock??0;$('price').value=p?.price_clp??'';$('sale-price').value=p?.sale_price_clp??'';$('discount-percent').value=(p?.sale_price_clp!=null&&Number(p.price_clp)>0)?Math.round((1-Number(p.sale_price_clp)/Number(p.price_clp))*100):'';$('material').value=p?.material||'';$('color').value=p?.color||'';$('dimensions').value=p?.dimensions||'';$('compartments').value=p?.compartments||'';$('description').value=p?.description||'';$('is-active').checked=p?.is_active??true;$('is-featured').checked=p?.is_featured??false;$('low-threshold').value=p?.low_stock_threshold??3;$('discount-help').textContent=$('discount-percent').value?`Descuento aplicado: ${$('discount-percent').value}%`:'Opcional · se calcula automáticamente.';renderImages(p);renderPendingImages();$('stock-adjustment').classList.toggle('hidden',!p);$('editor').classList.remove('hidden')}
-function closeEditor(){$('editor').classList.add('hidden');editing=null}
+function openEditor(p=null){if(saving)return;photoInputs.forEach(input=>input.value='');editing=p;$('editor-title').textContent=p?'Editar producto':'Nuevo producto';$('product-id').value=p?.id||'';$('name').value=p?.name||'';$('sku').value=p?.sku||'';$('category').value=p?.category_id||'';$('stock').value=p?.stock??0;$('price').value=p?.price_clp??'';$('sale-price').value=p?.sale_price_clp??'';$('discount-percent').value=(p?.sale_price_clp!=null&&Number(p.price_clp)>0)?Math.round((1-Number(p.sale_price_clp)/Number(p.price_clp))*100):'';$('material').value=p?.material||'';$('color').value=p?.color||'';$('dimensions').value=p?.dimensions||'';$('compartments').value=p?.compartments||'';$('description').value=p?.description||'';$('is-active').checked=p?.is_active??true;$('is-featured').checked=p?.is_featured??false;$('low-threshold').value=p?.low_stock_threshold??3;$('discount-help').textContent=$('discount-percent').value?`Descuento aplicado: ${$('discount-percent').value}%`:'Opcional · se calcula automáticamente.';renderImages(p);renderPendingImages();$('stock-adjustment').classList.toggle('hidden',!p);$('editor').classList.remove('hidden')}
+function closeEditor(){if(saving)return;$('editor').classList.add('hidden');editing=null}
 function renderImages(p){const imgs=[...(p?.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));$('existing-images').innerHTML=imgs.map(img=>`<div class="img-card"><img src="${esc(img.image_url)}" alt=""><div class="img-actions">${img.is_primary?'<span class="pill ok">Principal</span>':`<button type="button" class="btn secondary small" data-primary="${esc(img.id)}">Hacer principal</button>`}<button type="button" class="btn danger small" data-delete-image="${esc(img.id)}">Eliminar imagen</button></div></div>`).join('')}
-function storagePathFromUrl(url){
- try{
-  const parsed=new URL(url);const origin=new URL(SUPABASE_URL);
-  const prefix='/storage/v1/object/public/'+BUCKET+'/';
-  if(parsed.origin!==origin.origin||!parsed.pathname.startsWith(prefix))return null;
-  const path=decodeURIComponent(parsed.pathname.slice(prefix.length));
-  return /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|avif)$/i.test(path)?path:null;
- }catch{return null}
-}
+function storagePathFromUrl(url){return core.storagePathFromUrl(url)}
 
 function validateImageFiles(files){
  for(const file of files){
@@ -103,13 +96,13 @@ async function optimizeProductImage(file){
    if(!blob||blob.type!=='image/webp')throw new Error('No se pudo convertir la fotografía a WebP.');
    if(blob.size<=250*1024)break;
   }
-  if(!blob||blob.type!=='image/webp'||blob.size>10*1024*1024)throw new Error('La fotografía no se pudo optimizar.');
+  if(!blob||blob.type!=='image/webp'||blob.size>250*1024)throw new Error('La fotografía no se pudo optimizar.');
   return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.webp',{type:'image/webp'});
  }finally{bmp.close()}
 }
 async function rollbackUploadedImages(productId,created){
  for(const record of created.slice().reverse()){
-  if(record.id){const {error}=await db.from('product_images').delete().eq('id',record.id).eq('product_id',productId);if(error)console.error('Limpieza de foto incompleta',error)}
+  if(record.id){const {data:removed,error}=await db.from('product_images').delete().eq('id',record.id).eq('product_id',productId).select('id');if(error||removed?.length!==1){console.error('Limpieza de foto no confirmada',error);continue}}else{console.warn('Carga sin registro confirmado: conservar archivo para revisión',record.path);continue}
   const {error}=await db.storage.from(BUCKET).remove([record.path,...(record.variants||[])]);if(error)console.error('Limpieza de archivo incompleta',error);
  }
 }
@@ -132,9 +125,9 @@ async function optimizeExistingPhotos(){
  }catch(e){console.error('Optimización',e);status.textContent='No se pudo completar la optimización.'}finally{btn.disabled=false}
 }
 async function uploadImages(productId,files){
- const current=products.find(p=>p.id===productId)?.product_images||[];
+ const {data:current,error:readError}=await db.from('product_images').select('id,sort_order,is_primary').eq('product_id',productId);if(readError)throw readError;if(current.length+files.length>4)throw Error('Máximo 4 fotografías por producto.');
  const created=[];
- let order=current.length;
+ let order=Math.max(-1,...current.map(x=>Number(x.sort_order)||0))+1;
  try{
   for(const original of files){
    const file=await optimizeProductImage(original);
@@ -161,6 +154,7 @@ async function uploadImages(productId,files){
 async function saveProduct(e){
  e.preventDefault();
  if(saving)return;
+ saving=true;$('save-product').disabled=true;
  const name=$('name').value.trim(),sku=$('sku').value.trim();
  const rawPrice=$('price').value,rawSale=$('sale-price').value;
  const price=Number(rawPrice),sale=rawSale===''?null:Number(rawSale);
@@ -180,11 +174,11 @@ async function saveProduct(e){
     productId=data.id;createdNew=true;
    }
    if(files.length)createdImages=await uploadImages(productId,files);
-   const {error}=await db.from('products').update(payload).eq('id',productId);
-   if(error)throw error;
+   const {data:updated,error}=await db.from('products').update(payload).eq('id',productId).select('id').single();
+   if(error||!updated)throw error||Error('Guardado no confirmado');
    metadataUpdated=true;
    await loadAll();
-   closeEditor();
+   saving=false;closeEditor();
    toast('Producto guardado correctamente.');
   }catch(error){
    console.error('Guardar producto',error);
@@ -194,7 +188,7 @@ async function saveProduct(e){
    else if(metadataUpdated)toast('Producto guardado, pero hubo un error al recargar el listado.');
    else toast('No se completó el guardado. Revisa los datos e inténtalo nuevamente.');
   }finally{saving=false;$('save-product').disabled=false}
- }catch(error){console.warn('Validación del producto',error);toast(error.message||'Revisa los datos del producto')}
+ }catch(error){console.warn('Validación del producto',error);toast(error.message||'Revisa los datos del producto')}finally{saving=false;$('save-product').disabled=false}
 }
 async function setPrimary(imageId){
  if(saving)return;
