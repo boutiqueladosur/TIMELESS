@@ -1,0 +1,37 @@
+name: Admin V2 Tests
+on:
+  push:
+    branches: [refactor/admin-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit-and-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --ignore-scripts; fi
+          mkdir -p tests/e2e/vendor
+          test -s node_modules/@supabase/supabase-js/dist/umd/supabase.js
+          cp node_modules/@supabase/supabase-js/dist/umd/supabase.js tests/e2e/vendor/supabase-js.global.js
+          npx --no-install playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:e2e -- --config=playwright.config.js
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-v2-playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
