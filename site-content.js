@@ -206,11 +206,13 @@
 
     const { data, error } = await db
       .from('site_content')
-      .select('content,previous_content,updated_at')
+      .select('content,updated_at')
       .eq('id', 1)
       .single();
     if (error) throw error;
 
+    const { data: prevData, error: prevError } = await db.rpc('get_site_content_previous');
+    if (prevError) throw prevError;
     const res = await fetch('index.html', { cache: 'no-store' });
     if (!res.ok) throw new Error('No se pudo cargar la portada');
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
@@ -220,7 +222,7 @@
     }
 
     current = data?.content && typeof data.content === 'object' ? { ...data.content } : {};
-    previous = data?.previous_content && typeof data.previous_content === 'object' ? { ...data.previous_content } : null;
+    previous = prevData && typeof prevData === 'object' && !Array.isArray(prevData) ? { ...prevData } : null;
     stamp = data?.updated_at ?? null;
     draft = { ...current };
 
