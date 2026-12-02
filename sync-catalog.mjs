@@ -78,22 +78,23 @@ export function updateProduct(html,p){
   return html.replace(/<meta name="robots" content="[^"]*">/,'<meta name="robots" content="noindex,follow">');
  }
  const photos=ordered(p).map(row=>safeImage(row.image_url)).filter(Boolean),now=price(p);
- if(!photos.length)throw Error('Product has no verified public photos: '+p.id);
+ const socialImage=photos[0]||'https://www.timelesstco.cl/assets/logo-timeless-mariposa-estable.webp';
  let x=html.replace(/(<title>)[^<]*(<\/title>)/,(_m,a,b)=>a+escapeHTML(p.name+' | Timeless TCO Chile')+b);
+ x=x.replace(/<body\b[^>]*>/,tag=>tag.replace(/ data-photo-count="[^"]*"/g,'').replace(/>$/,' data-photo-count="'+photos.length+'">'));
  x=meta(x,'name','description',p.description||p.name);
  x=meta(x,'property','og:title',p.name+' | Timeless TCO');
  x=meta(x,'property','og:description',(p.description||p.name)+' '+money(now)+' · Consulta por WhatsApp.');
- x=meta(x,'property','og:image',photos[0]);
+ x=meta(x,'property','og:image',socialImage);
  x=meta(x,'name','twitter:title',p.name+' | Timeless TCO');
  x=meta(x,'name','twitter:description',p.description||p.name);
- x=meta(x,'name','twitter:image',photos[0]);
+ x=meta(x,'name','twitter:image',socialImage);
  x=meta(x,'property','product:price:amount',String(now));
  x=inner(x,/(<h1 id="seo-name">)([^<]*)(<\/h1>)/,p.name);
  x=inner(x,/(<p id="seo-desc">)([^<]*)(<\/p>)/,p.description||p.name);
  x=inner(x,/(<p class="seo-price" id="seo-price">)([^<]*)(<\/p>)/,money(now));
  x=inner(x,/(<p id="seo-stock">)([^<]*)(<\/p>)/,Number(p.stock)>0?'Disponible':'Consultar disponibilidad');
  x=schema(x,'seo-schema',doc=>{
-  doc.name=p.name;doc.description=p.description||p.name;doc.sku=p.sku;doc.image=photos;
+  doc.name=p.name;doc.description=p.description||p.name;doc.sku=p.sku;if(photos.length)doc.image=photos;else delete doc.image;
   if(p.color)doc.color=p.color;
   if(doc.offers){doc.offers.price=now;doc.offers.availability='https://schema.org/'+(Number(p.stock)>0?'InStock':'OutOfStock')}
  });

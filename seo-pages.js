@@ -28,7 +28,7 @@ async function patchImage(img,url,alt){
     img.replaceWith(ready);
   }catch(_){/* Leave previous decoded image or neutral placeholder. */}
 }
-async function patchGallery(list,name){const gallery=$('seo-gallery');const urls=list.map(x=>safe(x.detail_url)||safe(x.image_url)).filter(Boolean);const existing=[...gallery.querySelectorAll('img')];if(existing.length===urls.length&&existing.every((img,i)=>img.getAttribute('src')===urls[i])){existing.forEach((img,i)=>{const alt=name+' — fotografía '+(i+1);if(img.alt!==alt)img.alt=alt});return}
+async function patchGallery(list,name){const gallery=$('seo-gallery');const urls=list.map(x=>safe(x.detail_url)||safe(x.image_url)).filter(Boolean);const existing=[...gallery.querySelectorAll('img')];if(!urls.length){gallery.replaceChildren();const slot=document.createElement('div');slot.style.cssText='grid-column:1/-1;aspect-ratio:4/5;background:#f4efe9;border-radius:8px;display:grid;place-items:center;text-align:center;color:#756d64';slot.textContent='Fotografías no disponibles';gallery.append(slot);return}if(existing.length===urls.length&&existing.every((img,i)=>img.getAttribute('src')===urls[i])){existing.forEach((img,i)=>{const alt=name+' — fotografía '+(i+1);if(img.alt!==alt)img.alt=alt});return}
 const oldByUrl=new Map(existing.filter(img=>!img.classList.contains('seo-pending')).map(img=>[img.getAttribute('src'),img]));
 const newPhotos=urls.filter(url=>!oldByUrl.has(url));
 let loaded=[];

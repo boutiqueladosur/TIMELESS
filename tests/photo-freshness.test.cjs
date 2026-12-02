@@ -53,3 +53,10 @@ test('browser gallery code retains stable scroll styles and avoids second contac
  assert.doesNotMatch(css,/backdrop-filter:blur\(15px\)/);
  assert.match(seoScript,/async function patchGallery\(/);
 });
+test('initial galleries are prepared off-screen and mounted as one decoded batch',()=>{
+ assert.match(script,/function mountInitialGallery\(card,fresh\)/);
+ assert.match(script,/Promise\.all\(\[primary,Promise\.all\(minis\)\]\)/);
+ assert.match(script,/card\.galleryPending&&card\.gallerySignature===signature/);
+ assert.match(script,/card\.setAttribute\('data-gallery-ready','true'\)/);
+ assert.match(script,/if\(!card\.isConnected\|\|card\.photoToken!==token\)return/);
+});

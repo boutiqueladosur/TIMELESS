@@ -1,0 +1,42 @@
+import { test, expect } from '@playwright/test';
+test('public product gallery reveals decoded photos together and never requests deleted snapshots', async ({ page }) => {
+ const host='https://nfphzvcwxyfkbucwwlcx.supabase.co';
+ const id='1c449152-a5ec-4bb3-9788-d2338bf0ab05';
+ const base=host+'/storage/v1/object/public/product-images/'+id+'/';
+ const current=['current-first.png','current-second.png'];
+ const requested=[];
+ let release,entered;
+ const gate=new Promise(resolve=>{release=resolve});
+ const started=new Promise(resolve=>{entered=resolve});
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP3sAAAAASUVORK5CYII=','base64');
+ await page.route(host+'/**',async route=>{
+   const req=route.request(),url=new URL(req.url());
+   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,accept,content-type','access-control-allow-methods':'GET,OPTIONS'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   if(url.pathname==='/rest/v1/products')return route.fulfill({status:200,headers,json:[{id,name:'Pulso Urbano Negro',sku:'TEST',price_clp:19990,stock:1,is_active:true,categories:{name:'Mochilas'},product_images:current.map((name,i)=>({image_url:base+name,catalog_url:base+name,thumb_url:base+'thumb-'+name,sort_order:i,is_primary:i===0}))}]});
+   if(url.pathname==='/rest/v1/store_settings')return route.fulfill({status:200,headers,json:{whatsapp_number:'56935707722'}});
+   if(url.pathname==='/rest/v1/site_content')return route.fulfill({status:200,headers,json:{content:{},updated_at:'2026-12-02T10:00:00Z'}});
+   if(url.pathname.includes('/product-images/')){
+     const name=url.pathname.split('/').pop();requested.push(name);
+     if(name==='thumb-current-second.png'){entered();await gate;}
+     return route.fulfill({status:200,headers,contentType:'image/png',body:png});
+   }
+   return route.fulfill({status:404,headers});
+ });
+ await page.goto('/',{waitUntil:'domcontentloaded'});
+ const card=page.locator('#grid [data-product-id="'+id+'"]');
+ try{
+   await started;
+   await expect(card.locator('.main-img')).toHaveCount(0);
+   await expect(card.locator('.thumb img')).toHaveCount(0);
+   await expect(card.locator('.photo-placeholder')).toHaveCount(1);
+ }finally{release()}
+ await expect(card).toHaveAttribute('data-gallery-ready','true');
+ await expect(card.locator('.main-img')).toHaveCount(1);
+ await expect(card.locator('.thumb img')).toHaveCount(2);
+ await expect(card.locator('.main-img')).toHaveAttribute('src',base+current[0]);
+ expect(requested.every(name=>current.includes(name)||current.map(x=>'thumb-'+x).includes(name))).toBe(true);
+ const node=await card.locator('.main-img').elementHandle();
+ await page.locator('#search').fill('Pulso');
+ expect(await node.evaluate(el=>el.isConnected)).toBe(true);
+});

@@ -101,24 +101,53 @@ function render(){
 // The static HTML contains text and stable media slots, never a photo that may
 // have been removed in the admin panel.
 const absoluteImage=url=>{try{return new URL(url,location.href).href}catch{return String(url||'')}};
-function decodeProductPhoto(url,alt){
+function decodeProductPhoto(url,alt,width=700,height=875,priority='auto'){
   return new Promise((resolve,reject)=>{
     if(!url){reject(new Error('Imagen sin dirección'));return}
-    const picture=new Image(700,875);
-    picture.className='main-img';
-    picture.alt=alt||'Fotografía del producto';
-    picture.decoding='sync';
+    const picture=new Image(width,height);
+    if(width===700)picture.className='main-img';
+    picture.alt=alt||'';
+    picture.decoding='async';
     picture.loading='eager';
+    picture.fetchPriority=priority;
     let finished=false;
-    picture.onerror=()=>{if(!finished){finished=true;reject(new Error('No se pudo cargar la fotografía'))}};
-    picture.onload=()=>{
-      if(finished)return;
-      finished=true;
-      const ready=typeof picture.decode==='function'?picture.decode().catch(()=>{}):Promise.resolve();
-      void ready.then(()=>resolve(picture));
-    };
+    const finish=(ok)=>{if(finished)return;finished=true;clearTimeout(timer);picture.onload=null;picture.onerror=null;ok?resolve(picture):reject(new Error('No se pudo preparar la fotografía'))};
+    const timer=setTimeout(()=>finish(false),12000);
+    picture.onerror=()=>finish(false);
+    picture.onload=()=>{const decoded=typeof picture.decode==='function'?picture.decode():Promise.resolve();void decoded.then(()=>finish(true),()=>finish(false))};
     picture.src=url;
     if(picture.complete&&picture.naturalWidth)picture.onload();
+  });
+}
+// Prepare the primary image and its thumbnails off-screen. Commit the whole
+// gallery once, so a card cannot flash through partially loaded image states.
+function mountInitialGallery(card,fresh){
+  const source=fresh.querySelector('.main-img');
+  const buttons=[...fresh.querySelectorAll('.thumb')];
+  const mainUrl=source?.getAttribute('src');
+  if(!mainUrl)return;
+  const signature=JSON.stringify([mainUrl,...buttons.map(b=>[b.dataset.image,b.querySelector('img')?.getAttribute('src')])]);
+  if(card.galleryPending&&card.gallerySignature===signature)return;
+  card.gallerySignature=signature;
+  card.galleryPending=true;
+  const token=(card.photoToken||0)+1;
+  card.photoToken=token;
+  const primary=decodeProductPhoto(mainUrl,source.alt,700,875,source.getAttribute('fetchpriority')||'auto').catch(()=>null);
+  const minis=buttons.map(async button=>{
+    const copy=document.importNode(button,false);
+    const img=button.querySelector('img');
+    try{copy.append(await decodeProductPhoto(img?.getAttribute('src'),'',200,200,'low'))}
+    catch{copy.disabled=true;copy.setAttribute('aria-label','Fotografía no disponible')}
+    return copy;
+  });
+  void Promise.all([primary,Promise.all(minis)]).then(([picture,thumbs])=>{
+    if(!card.isConnected||card.photoToken!==token)return;
+    const media=card.querySelector('.media'),wrap=card.querySelector('.thumbs');
+    if(picture){media.querySelector('.main-img')?.remove();media.prepend(picture);media.querySelector('.photo-placeholder')?.remove()}
+    if(wrap){wrap.replaceChildren(...thumbs);if(thumbs.length)wrap.removeAttribute('aria-hidden');else wrap.setAttribute('aria-hidden','true')}
+    card.galleryPending=false;
+    card.removeAttribute('data-static-card');
+    card.setAttribute('data-gallery-ready','true');
   });
 }
 function setProductPhoto(card,url,alt,button){
@@ -158,8 +187,22 @@ function reconcileGrid(markup){
   const before=[...grid.children],next=[...template.content.children];
   const oldById=new Map(before.filter(el=>el.dataset.productId).map(el=>[el.dataset.productId,el]));
   const desired=next.map(fresh=>{
-    const card=oldById.get(fresh.dataset.productId);
-    if(!card)return fresh;
+    let card=oldById.get(fresh.dataset.productId);
+    if(!card){
+      // The template remains inert; no unprepared image enters the live DOM.
+      card=fresh.cloneNode(true);
+      card.querySelector('.main-img')?.remove();
+      const slot=card.ownerDocument.createElement('div');
+      slot.className='photo-placeholder';slot.setAttribute('aria-hidden','true');
+      card.querySelector('.media').prepend(slot);
+      card.querySelector('.thumbs')?.replaceChildren();
+      card.setAttribute('data-static-card','');
+      mountInitialGallery(card,fresh);
+      return card;
+    }
+    if(card.hasAttribute('data-static-card')){
+      mountInitialGallery(card,fresh);
+    }else{
     const source=fresh.querySelector('.main-img');
     const newThumbs=[...fresh.querySelectorAll('.thumb')];
     const oldThumbs=[...card.querySelectorAll('.thumb')];
@@ -196,6 +239,7 @@ function reconcileGrid(markup){
       if(button.dataset.alt!==counterpart.dataset.alt)button.dataset.alt=counterpart.dataset.alt;
       if(button.getAttribute('aria-label')!==counterpart.getAttribute('aria-label'))button.setAttribute('aria-label',counterpart.getAttribute('aria-label')||'');
     });
+    }
     for(const selector of ['.stock-label','.feature-label','.discount']){
       const old=card.querySelector(selector),newNode=fresh.querySelector(selector);
       if(old&&newNode){if(old.textContent!==newNode.textContent)old.textContent=newNode.textContent}
@@ -216,7 +260,6 @@ function reconcileGrid(markup){
       }else if(old.textContent!==newNode.textContent)old.textContent=newNode.textContent;
     }
     if(card.className.trim()!==fresh.className.trim())card.className=fresh.className.trim();
-    card.removeAttribute('data-static-card');
     return card;
   });
   const retained=new Set(desired);
@@ -312,7 +355,7 @@ document.addEventListener('click',event=>{
     if(catalogLoading||loadingError)return;
     const card=t.closest('.card'),url=t.dataset.image;
     const product=productById(card?.dataset.productId);
-    if(!card||!product||!url)return;
+    if(!card||!product||!url||card.galleryPending)return;
     const allowed=photos(product).map(photo=>absoluteImage(variant(product,photo,'catalog')));
     if(!allowed.includes(absoluteImage(url)))return;
     card.selectedPhotoUrl=url;

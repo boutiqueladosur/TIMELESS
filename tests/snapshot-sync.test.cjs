@@ -59,3 +59,14 @@ test('CMS content avoids visitor-local outdated cache',()=>{
  const source=fs.readFileSync('site-content.js','utf8');
  assert.doesNotMatch(source,/timeless_site_content_v2/);
 });
+test('a product without photos does not halt synchronization or retain stale image metadata',async()=>{
+ const {updateProduct}=await load();
+ const source=fs.readFileSync('producto/cartera-mochila-pulso-urbano-negro/index.html','utf8');
+ const p=fakeProduct('1c449152-a5ec-4bb3-9788-d2338bf0ab05','Pulso Urbano Negro');p.product_images=[];
+ const result=updateProduct(source,p);
+ assert.match(result,/data-photo-count="0"/);
+ const schema=JSON.parse(result.match(/<script type="application\/ld\+json" id="seo-schema">([\s\S]*?)<\/script>/)[1]);
+ assert.equal(schema.image,undefined);
+ assert.doesNotMatch(result,/<img[^>]*src="https:\/\/[^"]*\/product-images\//);
+ assert.equal(updateProduct(result,p),result);
+});
