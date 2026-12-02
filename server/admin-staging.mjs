@@ -3,6 +3,7 @@ import {createServer} from 'node:http';
 import {readFile,realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
+import {createLiveHome} from './storefront.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const prod='nfphzvcwxyfkbucwwlcx',stage='yunpjavuwakcjhixrvmv';
 const prodKey='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
@@ -23,7 +24,13 @@ export function isolateSource(source,name){
  if(output.includes(prod)||output.includes(prodKey))throw Error('Production endpoint in staging source');
  return output;
 }
-export function createAdminStaging(){
+const stageOrigin='https://'+stage+'.supabase.co';
+export function createAdminStaging({fetcher=fetch}={}){
+ const safeStageFetch=(url,options={})=>{
+  const target=new URL(url);
+  if(target.origin!==stageOrigin||!['/rest/v1/products','/rest/v1/store_settings'].includes(target.pathname)||!['GET','HEAD'].includes(options.method||'GET'))throw Error('Only public staging reads are allowed');
+  return fetcher(target,{...options,redirect:'error'});
+ };
  return createServer(async(req,res)=>{
   const send=(status,body,headers={})=>{res.writeHead(status,{'Cache-Control':'no-store','X-Robots-Tag':'noindex,nofollow','X-Content-Type-Options':'nosniff',...headers});res.end(req.method==='HEAD'?undefined:body)};
   if(!['GET','HEAD'].includes(req.method))return send(405,'Local files only');
@@ -35,6 +42,11 @@ export function createAdminStaging(){
    const path=await realpath(resolve(root,name));
    if(!path.startsWith(await realpath(root)+sep))return send(404,'Not found');
    const content=files.has(name)?isolateSource(await readFile(path,'utf8'),name):await readFile(path);
+   if(name==='index.html'){
+    const result=await createLiveHome({template:content,fetcher:safeStageFetch,apiOrigin:stageOrigin,apiKey:stageKey,siteOrigin:'http://127.0.0.1:4176',fallbackPhone:'00000000'});
+    if(result.body.includes(prod)||result.body.includes(prodKey))throw Error('Production endpoint in staging HTML');
+    return send(result.status,result.body,result.headers);
+   }
    return send(200,content,{'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream'});
   }catch(error){return send(error?.code==='ENOENT'?404:503,'Staging resource unavailable')}
  });

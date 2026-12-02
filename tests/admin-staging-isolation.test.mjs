@@ -30,3 +30,25 @@ test('admin v2 removes obsolete fixed-path storage cleanup from source and stagi
   }
  }
 });
+
+
+test('staging storefront renders fresh public cards on first response without production calls',async()=>{
+ const origin='https://yunpjavuwakcjhixrvmv.supabase.co';
+ const base=origin+'/storage/v1/object/public/product-images/qa/';
+ const calls=[];let file='first.webp';
+ const product=()=>({id:'qa-test',name:'Cartera de prueba',sku:'QA-TEST',price_clp:19990,stock:2,is_active:true,product_images:[{image_url:base+file,catalog_url:base+'catalog-'+file,sort_order:0,is_primary:true}]});
+ const server=createAdminStaging({fetcher:async(url,options)=>{
+  calls.push({url:String(url),key:options.headers.apikey,cache:options.cache});
+  return {ok:true,json:async()=>String(url).includes('/products?')?[product(),{...product(),id:'hidden-test',is_active:false}]:[]};
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const url='http://127.0.0.1:'+server.address().port;
+ try{
+  const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);
+  assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
+  assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
+  file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
+  assert.equal(calls.length,4);assert.ok(calls.every(c=>c.url.startsWith(origin+'/rest/v1/')&&c.cache==='no-store'&&c.key==='sb_publishable_zu2SXvYiLCd3VOAgnaUh_Q_zCo-hPkr'));
+ }finally{await new Promise(ok=>server.close(ok))}
+});

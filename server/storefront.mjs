@@ -5,26 +5,26 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {createRenderer}=require('../public-renderer.js');
-const renderer=createRenderer('https://www.timelesstco.cl/');
 const origin='https://nfphzvcwxyfkbucwwlcx.supabase.co';
 const key='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const columns='id,sku,name,description,price_clp,sale_price_clp,is_featured,is_active,stock,material,color,dimensions,compartments,category_id,categories(name),product_images(image_url,sort_order,is_primary,alt_text,thumb_url,catalog_url,detail_url)';
 const safeJson=value=>JSON.stringify(value).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 const readTemplate=()=>readFile(new URL('../index.html',import.meta.url),'utf8');
 
-async function publicRead(table,params,fetcher){
- const url=new URL('/rest/v1/'+table,origin);
+async function publicRead(table,params,fetcher,apiOrigin,apiKey){
+ const url=new URL('/rest/v1/'+table,apiOrigin);
  for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
- const response=await fetcher(url,{headers:{apikey:key,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+ const response=await fetcher(url,{headers:{apikey:apiKey,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
  if(!response.ok)throw new Error('Public catalog unavailable: '+response.status);
  return response.json();
 }
-export function renderCurrentHome(template,products,whatsapp='56935707722'){
+export function renderCurrentHome(template,products,whatsapp='56935707722',{siteOrigin='https://www.timelesstco.cl',apiOrigin=origin,fallbackPhone='56935707722'}={}){
+ const renderer=createRenderer(siteOrigin+'/',{storageOrigin:apiOrigin,linkOrigin:siteOrigin});
  if(!Array.isArray(products))throw new TypeError('Invalid public catalog');
  const active=products.filter(p=>p&&p.is_active===true&&typeof p.id==='string');
  const rank=new Map([...template.matchAll(/data-product-id="([^"]+)"/g)].map((m,i)=>[m[1],i]));
  const ordered=active.slice().sort((a,b)=>(rank.get(a.id)??Number.MAX_SAFE_INTEGER)-(rank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));
- const phone=/^\d{8,15}$/.test(String(whatsapp))?String(whatsapp):'56935707722';
+ const phone=/^\d{8,15}$/.test(String(whatsapp))?String(whatsapp):fallbackPhone;
  const grid=/<div id="grid" class="grid" aria-live="polite" aria-busy="true">[\s\S]*?<\/div>\s*<\/section>/;
  if(!grid.test(template)||!template.includes('</body>'))throw Error('Storefront template missing');
  const cards=ordered.map((p,i)=>renderer.renderCard(p,i,phone).replace('data-product-id=','data-gallery-ready="true" data-product-id=')).join('');
@@ -35,14 +35,14 @@ export function renderCurrentHome(template,products,whatsapp='56935707722'){
  .replace(/(<span id="count"[^>]*>)[^<]*(<\/span>)/,(_,a,b)=>a+ordered.length+' producto'+(ordered.length===1?'':'s')+b)
  .replace('</body>',()=>initial+'\n</body>');
 }
-export async function createLiveHome({fetcher=fetch,template}={}){
+export async function createLiveHome({fetcher=fetch,template,apiOrigin=origin,apiKey=key,siteOrigin='https://www.timelesstco.cl',fallbackPhone='56935707722'}={}){
  const html=template??await readTemplate();
  try{
   const [rows,settings]=await Promise.all([
-   publicRead('products',{select:columns,is_active:'eq.true',archived_at:'is.null',order:'is_featured.desc,name.asc'},fetcher),
-   publicRead('store_settings',{select:'whatsapp_number',id:'eq.1'},fetcher).catch(()=>[])
+   publicRead('products',{select:columns,is_active:'eq.true',archived_at:'is.null',order:'is_featured.desc,name.asc'},fetcher,apiOrigin,apiKey),
+   publicRead('store_settings',{select:'whatsapp_number',id:'eq.1'},fetcher,apiOrigin,apiKey).catch(()=>[])
   ]);
-  return {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0, must-revalidate'},body:renderCurrentHome(html,rows,settings?.[0]?.whatsapp_number)};
+  return {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0, must-revalidate'},body:renderCurrentHome(html,rows,settings?.[0]?.whatsapp_number??fallbackPhone,{siteOrigin,apiOrigin,fallbackPhone})};
  }catch{
   // On upstream failure deliver neutral static slots; the browser may retry the live query.
   // Never use previous product photographs to simulate an available catalog.
