@@ -35,7 +35,7 @@ test.describe('Estabilidad, parpadeos y errores de JavaScript', () => {
 });
 
 
-test('mantiene indicadores neutros y catálogo en carga hasta recibir datos', async ({page}) => {
+test('mantiene una sola vista de carga hasta recibir datos', async ({page}) => {
   await installSupabaseMocks(page);
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -45,12 +45,15 @@ test('mantiene indicadores neutros y catálogo en carga hasta recibir datos', as
   });
   try {
     await page.goto('/admin.html');
-    await expect(page.locator('#app-view')).toBeVisible();
+    await expect(page.locator('#auth-loading')).toBeVisible();
+    await expect(page.locator('#app-view')).toBeHidden();
     for (const id of ['products','active','stock','low']) await expect(page.locator('#stat-'+id)).toHaveText('—');
     await expect(page.locator('#products')).toHaveAttribute('aria-busy','true');
     await expect(page.locator('#products .catalog-skeleton')).toHaveCount(3);
     await expect(page.locator('#products')).not.toContainText('No hay productos');
   } finally { release(); }
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('#auth-loading')).toBeHidden();
   await expect(page.locator('#stat-products')).toHaveText('1');
   await expect(page.locator('#products')).toHaveAttribute('aria-busy','false');
   await expect(page.locator('#products')).toContainText('Bandolera Sur');
@@ -100,4 +103,24 @@ test('a catalog refresh preserves the existing row and image nodes',async({page}
  await expect(page.locator('#products')).toHaveAttribute('aria-busy','false');
  expect(await first.evaluate(n=>n.isConnected)).toBe(true);
  expect(await photo.evaluate(n=>n.isConnected)).toBe(true);
+});
+
+
+test('no muestra el panel inicial hasta decodificar la miniatura',async({page})=>{
+ await installSupabaseMocks(page);
+ let release,startedResolve;
+ const gate=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{startedResolve=resolve});
+ await page.route('**/storage/v1/object/public/product-images/**',async route=>{
+  startedResolve();await gate;
+  await route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
+ });
+ try{
+  await page.goto('/admin.html',{waitUntil:'domcontentloaded'});await started;
+  await expect(page.locator('#auth-loading')).toBeVisible();
+  await expect(page.locator('#app-view')).toBeHidden();
+ }finally{release()}
+ await expect(page.locator('#app-view')).toBeVisible();
+ await expect(page.locator('#auth-loading')).toBeHidden();
+ await expect(page.locator('#products .thumb')).toHaveAttribute('src',/storage\/v1\/object\/public\/product-images/);
+ expect(await page.locator('#products .thumb').evaluate(img=>img.complete&&img.naturalWidth>0)).toBe(true);
 });

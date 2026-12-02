@@ -19,7 +19,7 @@ function adminRole(user){return user?.app_metadata?.role==='admin'}
 async function requireMfa(){return window.TimelessSecurity.requireAal2()}
 function setAuthView(state){
  authState=state;
- $('auth-loading')?.classList.toggle('hidden',state!=='checking'&&state!=='mfa');
+ $('auth-loading')?.classList.toggle('hidden',state!=='checking'&&state!=='mfa'&&state!=='loading');
  $('login-view').classList.toggle('hidden',state!=='login');
  $('app-view').classList.toggle('hidden',state!=='app');
 }
@@ -39,8 +39,10 @@ async function ensureAdmin(){
  if(epoch!==sessionEpoch)return false;
  if(aal?.currentLevel!=='aal2'){$('auth-status').textContent='Se requiere el segundo factor de seguridad.';setAuthView('mfa');return false}
  $('admin-email').textContent=user.email||'Administrador';
- setAuthView('app');
+ if(authState!=='app'){$('auth-status').textContent='Cargando catálogo y fotografías…';setAuthView('loading')}
  try{await loadAll()}catch(err){console.error('Carga inicial del catálogo',err)}
+ if(epoch!==sessionEpoch)return false;
+ setAuthView('app');
  return true
 }
 function clearPrivateView(){
@@ -84,11 +86,30 @@ async function loadCatalog(epoch){
    db.from('store_settings').select('whatsapp_number').eq('id',1).single()
   ]);
   if(pc.error)throw pc.error;if(cc.error)throw cc.error;if(sc.error)throw sc.error;
-  if(epoch!==sessionEpoch||authState!=='app')return;
+  if(epoch!==sessionEpoch||!['app','loading'].includes(authState))return;
   products=pc.data||[];categories=cc.data||[];$('whatsapp-number').value=sc.data?.whatsapp_number||'';
   $('admin-retry').classList.add('hidden');renderCategories();catalogReady=true;renderProducts();
+  if(authState==='loading')await settleInitialThumbnails();
  }catch(error){if(epoch!==sessionEpoch)return;console.error('Cargar panel',error);$('admin-retry').classList.remove('hidden');toast('Error al cargar datos. Presiona Reintentar.');if(!catalogReady)$('products').innerHTML='<div class="empty">No se pudo cargar el catálogo.</div>';throw error}
  finally{catalogLoading=false;$('products').setAttribute('aria-busy','false');}
+}
+// Initial catalogue remains behind the single loading view until the actual
+// thumbnail nodes decode, with a bounded wait and a visible fallback on failure.
+async function settleInitialThumbnails(){
+ const images=[...$('products').querySelectorAll('.thumb')];
+ const fallback='assets/logo-timeless-mariposa-estable.webp';
+ await Promise.all(images.map(async img=>{
+  let timer;
+  try{
+   await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Tiempo de espera de miniatura')),5000)})]);
+  }catch{
+   if(img.getAttribute('src')!==fallback){
+    img.src=fallback;
+    img.alt='Miniatura no disponible';
+    img.title='No se pudo cargar la miniatura. Reintenta la carga.';
+   }
+  }finally{clearTimeout(timer)}
+ }));
 }
 function renderCategories(){$('category').innerHTML='<option value="">Sin categoría</option>'+categories.filter(c=>c.is_active).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
 function filtered(){const q=$('search').value.toLowerCase().trim(),f=$('filter').value;return products.filter(p=>{const text=`${p.name} ${p.sku}`.toLowerCase();const low=(p.stock??0)<=(p.low_stock_threshold??3);return(!q||text.includes(q))&&(f==='all'||(f==='active'&&p.is_active)||(f==='inactive'&&!p.is_active)||(f==='low'&&low))})}
