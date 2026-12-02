@@ -73,14 +73,16 @@
   const imageRevisions=new WeakMap();
   async function prepareImage(el,url){
     if(!el||!url)return false;
-    if(el.getAttribute('src')===url&&el.complete&&el.naturalWidth>0)return true;
+    if(el.getAttribute('src')===url){
+      try{await el.decode();return el.naturalWidth>0}catch{return false}
+    }
     const revision=(imageRevisions.get(el)||0)+1;imageRevisions.set(el,revision);
     const candidate=new Image();candidate.decoding='async';candidate.src=url;
     let timer;
     try{
       await Promise.race([candidate.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Tiempo de carga excedido')),8000)})]);
       if(imageRevisions.get(el)!==revision||!candidate.naturalWidth)return false;
-      el.src=url;return true;
+      if(el.getAttribute('src')!==url)el.src=url;return true;
     }catch{return false}finally{clearTimeout(timer)}
   }
 

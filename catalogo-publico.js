@@ -284,7 +284,21 @@ try{
   if(/^\d{8,15}$/.test(parsed.whatsapp||''))whatsapp=parsed.whatsapp;
  }
 }catch(error){console.warn('No se pudo leer el catálogo inicial',error)}
+async function settleServerGalleries(){
+ const cards=[...$('grid').querySelectorAll('[data-product-id]')];
+ await Promise.all(cards.map(async card=>{
+  const imgs=[...card.querySelectorAll('.main-img,.thumb img')];
+  await Promise.all(imgs.map(async img=>{
+   let timer;
+   try{await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Tiempo de espera de fotografía')),6000)})]);}
+   catch{img.classList.add('photo-unavailable');img.closest('button')?.setAttribute('disabled','');}
+   finally{clearTimeout(timer)}
+  }));
+  card.setAttribute('data-qa-gallery-settled','true');
+ }));
+}
 async function loadCatalog(){
+  let preserveInitial=false;
   catalogLoading=true;const status=$('loader');if(status)status.textContent='Actualizando colección…';$('grid').setAttribute('aria-busy','true');
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);
   try{
@@ -297,7 +311,10 @@ async function loadCatalog(){
     // Preserve the server-rendered order regardless of database collation or response order.
     const initialRank=new Map([...$('grid').querySelectorAll('[data-product-id]')].map((el,i)=>[el.dataset.productId,i]));
     products=(data||[]).slice().sort((a,b)=>(initialRank.get(a.id)??Number.MAX_SAFE_INTEGER)-(initialRank.get(b.id)??Number.MAX_SAFE_INTEGER)||String(a.name).localeCompare(String(b.name),'es')||String(a.id).localeCompare(String(b.id)));loadingError=false;updateCatalogSchema();
+    const serverCards=[...$('grid').querySelectorAll('[data-product-id]')];
+    preserveInitial=Boolean(snapshot)&&serverCards.length===products.length&&serverCards.every((card,i)=>card.dataset.productId===products[i].id)&&$('search').value===''&&!['price-asc','price-desc','name'].includes($('sort').value);
     buildCategories();
+    if(preserveInitial&&$('grid').hasAttribute('data-qa-ssr'))await settleServerGalleries();
     if(!initialDeepLinkHandled){initialDeepLinkHandled=true;const id=new URLSearchParams(location.search).get('producto');if(id&&productById(id))openDetail(id,false)}
   }catch(error){console.error('Catálogo Timeless TCO',error);loadingError=true}finally{clearTimeout(timeout);catalogLoading=false;$('grid').setAttribute('aria-busy','false');if(status)status.textContent=''}
   if(loadingError&&$('grid').querySelector('.card')){
@@ -306,7 +323,7 @@ async function loadCatalog(){
     if(!$('retry-catalog')){const retry=document.createElement('button');retry.type='button';retry.id='retry-catalog';retry.className='details';retry.textContent='Actualizar catálogo';$('count').after(retry);}
     return;
   }
-  $('retry-catalog')?.remove();render();renderCart();
+  $('retry-catalog')?.remove();if(!preserveInitial||loadingError)render();renderCart();
 }
 document.addEventListener('click',event=>{
   const add=event.target.closest('[data-cart-add]');if(add){if(catalogLoading){return}if(loadingError){const details=add.closest('.card')?.querySelector('.details');if(details)location.href=details.href;return}addCart(add.dataset.cartAdd);return}

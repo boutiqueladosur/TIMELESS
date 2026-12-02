@@ -1,5 +1,6 @@
 /** Admin QA only, localhost, isolated Supabase. No production network endpoints. */
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFile,realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
@@ -13,7 +14,7 @@ const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; c
 export function isolateSource(source,name){
  let output=source.replaceAll(prod,stage).replaceAll(prodKey,stageKey).replaceAll('56935707722','00000000').replaceAll('https://www.timelesstco.cl','http://127.0.0.1:4176');
  if(name==='admin.html'||name==='index.html'){
-  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS</div>');
+  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS · QA-20261202-visual-03</div>');
   output=output.replace(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i,'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' https://cdn.jsdelivr.net; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: blob: https://'+stage+'.supabase.co; connect-src \'self\' https://'+stage+'.supabase.co wss://'+stage+'.supabase.co; frame-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'self\'">');
   if(name==='index.html'){
    output=output.replace(/(<div id="grid" class="grid" aria-live="polite" aria-busy="true">)[\s\S]*?<\/div>\s*<\/section>/,(_,start)=>start+'<div class="loader">Cargando catálogo ficticio…</div></div></section>');
@@ -25,6 +26,7 @@ export function isolateSource(source,name){
  return output;
 }
 const stageOrigin='https://'+stage+'.supabase.co';
+const revision='QA-20261202-visual-03';
 export function createAdminStaging({fetcher=fetch}={}){
  const safeStageFetch=(url,options={})=>{
   const target=new URL(url);
@@ -45,9 +47,18 @@ export function createAdminStaging({fetcher=fetch}={}){
    if(name==='index.html'){
     const result=await createLiveHome({template:content,fetcher:safeStageFetch,apiOrigin:stageOrigin,apiKey:stageKey,siteOrigin:'http://127.0.0.1:4176',fallbackPhone:'00000000'});
     if(result.body.includes(prod)||result.body.includes(prodKey))throw Error('Production endpoint in staging HTML');
-    return send(result.status,result.body,result.headers);
+    const body=result.status===200?result.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="true"'):result.body;
+    return send(result.status,body,{...result.headers,'X-Timeless-QA':revision,'X-Timeless-Render':result.status===200?'server':'fallback'});
    }
-   return send(200,content,{'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream'});
+   const headers={'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream','X-Timeless-QA':revision};
+   if(asset){
+    // Static branding assets are not catalogue records. Revalidate by bytes,
+    // not by a stale snapshot; deleted product photos are never cached here.
+    const etag='"'+createHash('sha256').update(content).digest('hex')+'"';
+    headers.ETag=etag;headers['Cache-Control']='public, max-age=0, must-revalidate';
+    if(req.headers['if-none-match']===etag)return send(304,'',headers);
+   }
+   return send(200,content,headers);
   }catch(error){return send(error?.code==='ENOENT'?404:503,'Staging resource unavailable')}
  });
 }

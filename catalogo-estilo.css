@@ -482,3 +482,9 @@ body.cart-open{overflow:hidden}
 }
 body.modal-open #whatsapp-fab.fab,body.cart-open #whatsapp-fab.fab{display:none}
 
+
+/* QA SSR: reserve real card dimensions; reveal each decoded gallery once.
+   This rule is active only on the isolated server's explicit QA marker. */
+#grid[data-qa-ssr] .card:not([data-qa-gallery-settled]) .main-img,
+#grid[data-qa-ssr] .card:not([data-qa-gallery-settled]) .thumb img,
+#grid[data-qa-ssr] .photo-unavailable{visibility:hidden}
