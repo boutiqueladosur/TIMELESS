@@ -1,0 +1,31 @@
+name: TIMELESS Local Staging Audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [refactor/admin-v2]
+    paths:
+      - 'server/local-staging.mjs'
+      - 'qa/local-staging-audit.mjs'
+      - 'tests/local-staging.test.mjs'
+      - '.github/workflows/local-staging-audit.yml'
+permissions:
+  contents: read
+jobs:
+  visual-read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/local-staging.test.mjs
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: node qa/local-staging-audit.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-visual-report
+          path: staging-visual-report/
+          if-no-files-found: warn
