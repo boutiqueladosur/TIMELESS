@@ -27,8 +27,7 @@
         position: fixed;
         inset: 0;
         z-index: 9999;
-        background: rgba(12, 12, 12, 0.72);
-        backdrop-filter: blur(8px);
+        background: #fffaf4;
         display: grid;
         place-items: center;
         padding: 20px;
@@ -180,11 +179,20 @@
       localStorage.removeItem(ACTIVITY_KEY);
     } catch {}
     try {
-      await db.auth.signOut();
+      const {error}=await db.auth.signOut({scope:'local'});
+      if(error)throw error;
+      location.reload();
     } catch (err) {
       console.warn('Error al cerrar sesión', err);
-    } finally {
-      location.reload();
+      ensureStyles();const overlay=ensureGate();
+      overlay.classList.remove('hidden');
+      $('security-copy').textContent='No se pudo cerrar la sesión. Reintenta antes de continuar.';
+      $('security-qr').replaceChildren();
+      $('security-secret-wrap').classList.add('hidden');
+      $('security-code').classList.add('hidden');
+      $('security-verify').classList.add('hidden');
+      showError('Cierre de sesión no confirmado.');
+      loggingOut=false;
     }
   }
 

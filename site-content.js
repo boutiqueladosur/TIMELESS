@@ -40,7 +40,7 @@
   const db = admin ? core.getSupabaseClient() : window.timelessPublicDB;
 
   const defaults = {
-    logo: 'assets/logo-timeless-sincronizado.svg',
+    logo: 'assets/logo-timeless-mariposa-estable.webp',
     banner: 'assets/portada-decorativa-tco.svg',
     instagram: 'https://www.instagram.com/timeless_tmc/',
     facebook: 'https://www.facebook.com/profile.php?id=1383134891558369'
@@ -70,6 +70,20 @@
     );
   }
 
+  const imageRevisions=new WeakMap();
+  async function prepareImage(el,url){
+    if(!el||!url)return false;
+    if(el.getAttribute('src')===url&&el.complete&&el.naturalWidth>0)return true;
+    const revision=(imageRevisions.get(el)||0)+1;imageRevisions.set(el,revision);
+    const candidate=new Image();candidate.decoding='async';candidate.src=url;
+    let timer;
+    try{
+      await Promise.race([candidate.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Tiempo de carga excedido')),8000)})]);
+      if(imageRevisions.get(el)!==revision||!candidate.naturalWidth)return false;
+      el.src=url;return true;
+    }catch{return false}finally{clearTimeout(timer)}
+  }
+
   function apply(doc, c, options = {}) {
     if (!doc || !c || typeof c !== 'object') return;
     const isPreview = Boolean(options.preview);
@@ -81,15 +95,10 @@
       }
     }
 
+    const customLogo=safeImage(c.logo)&&fingerprint(c.logo)!==INITIAL_LOGO_FINGERPRINT;
+    const nextLogo=customLogo?c.logo:defaults.logo;
     for (const el of doc.querySelectorAll('.brand-symbol,.story-logo')) {
-      const next = safeImage(c.logo) ? c.logo : defaults.logo;
-      const isInitialDefault =
-        el.getAttribute('src') === defaults.logo &&
-        typeof c.logo === 'string' &&
-        fingerprint(c.logo) === INITIAL_LOGO_FINGERPRINT;
-      if (el.getAttribute('src') !== next && !isInitialDefault) {
-        el.src = next;
-      }
+      void prepareImage(el,nextLogo);
     }
 
     const icon = doc.querySelector('link[rel="icon"]');
@@ -98,7 +107,7 @@
       const next = safeImage(c.logo) && !match ? c.logo : defaults.logo;
       const type = safeImage(c.logo) && !match
         ? c.logo.slice(5, c.logo.indexOf(';'))
-        : 'image/svg+xml';
+        : 'image/webp';
       if (icon.getAttribute('href') !== next) icon.href = next;
       if (icon.type !== type) icon.type = type;
     }
@@ -106,7 +115,7 @@
     const banner = doc.querySelector('.hero-banner');
     if (banner) {
       const next = safeImage(c.banner) && c.banner_text_free === true ? c.banner : defaults.banner;
-      if (banner.getAttribute('src') !== next) banner.src = next;
+      void prepareImage(banner,next);
     }
 
     const hero = doc.querySelector('.hero-identity');
@@ -197,8 +206,9 @@
     await Promise.all(['logo', 'banner'].map(async (key) => {
       const validBanner = key !== 'banner' || draft.banner_text_free === true;
       const img = $(`site-preview-${key}`);
-      img.src = safeImage(draft[key]) && validBanner ? draft[key] : defaults[key];
-      try { await img.decode(); } catch { img.src = defaults[key]; try { await img.decode(); } catch { /* Neutral background remains if unavailable. */ } }
+      const selected=safeImage(draft[key])&&validBanner&&(key!=='logo'||fingerprint(draft[key])!==INITIAL_LOGO_FINGERPRINT)?draft[key]:defaults[key];
+      if(!await prepareImage(img,selected)&&!await prepareImage(img,defaults[key]))img.removeAttribute('src');
+      if(img.hasAttribute('src'))await img.decode().catch(()=>{});
       $(`site-file-${key}`).value = '';
     }));
   }
@@ -208,16 +218,13 @@
     await window.TimelessSecurity.requireAal2();
     status('Cargando configuración…');
 
-    const { data, error } = await db
-      .from('site_content')
-      .select('content,updated_at')
-      .eq('id', 1)
-      .single();
-    if (error) throw error;
-
-    const { data: prevData, error: prevError } = await db.rpc('get_site_content_previous');
-    if (prevError) throw prevError;
-    const res = await fetch('index.html', { cache: 'no-store' });
+    const [{data,error},{data:prevData,error:prevError},res]=await Promise.all([
+      db.from('site_content').select('content,updated_at').eq('id',1).single(),
+      db.rpc('get_site_content_previous'),
+      fetch('index.html',{cache:'no-store',signal:AbortSignal.timeout(12000)})
+    ]);
+    if(error)throw error;
+    if(prevError)throw prevError;
     if (!res.ok) throw new Error('No se pudo cargar la portada');
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
 
@@ -305,7 +312,7 @@
 
       draft[key] = chosenDataUrl;
       if (key === 'banner') draft.banner_text_free = true;
-      $(`site-preview-${key}`).src = chosenDataUrl;
+      if(!await prepareImage($(`site-preview-${key}`),chosenDataUrl))throw new Error('No se pudo preparar la vista previa.');
     } finally {
       bmp.close();
     }
@@ -328,7 +335,7 @@
       if (!ready || core.locks.isBusy()) return;
       delete draft[key];
       if (key === 'banner') delete draft.banner_text_free;
-      $(`site-preview-${key}`).src = defaults[key];
+      void prepareImage($(`site-preview-${key}`),defaults[key]);
       $(`site-file-${key}`).value = '';
       status('Imagen original seleccionada. Guarda para publicar.');
     });

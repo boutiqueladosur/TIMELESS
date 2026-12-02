@@ -8,6 +8,7 @@ const core=window.TimelessCore;
 const db=core.getSupabaseClient();
 const $=id=>document.getElementById(id);
 let products=[],categories=[],editing=null,toastTimer,saving=false,catalogReady=false,catalogLoading=false;
+let authState='checking',sessionCheck=null,loadPromise=null,sessionEpoch=0;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const money=v=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(v)||0);
 const slugify=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100);
@@ -17,25 +18,38 @@ function syncDiscountFromPrice(){const normal=Number($('price').value),raw=$('sa
 function adminRole(user){return user?.app_metadata?.role==='admin'}
 async function requireMfa(){return window.TimelessSecurity.requireAal2()}
 function setAuthView(state){
- $('auth-loading')?.classList.toggle('hidden',state!=='checking');
+ authState=state;
+ $('auth-loading')?.classList.toggle('hidden',state!=='checking'&&state!=='mfa');
  $('login-view').classList.toggle('hidden',state!=='login');
  $('app-view').classList.toggle('hidden',state!=='app');
 }
 async function ensureAdmin(){
- setAuthView('checking');
+ const epoch=sessionEpoch;
+ if(authState!=='app')setAuthView('checking');
  const {data:{session},error:sessionError}=await db.auth.getSession();
  if(sessionError)throw sessionError;
- if(!session){showLogin();return false}
+ if(epoch!==sessionEpoch)return false;
+ if(!session){clearPrivateView();showLogin();return false}
  const {data:{user},error}=await db.auth.getUser();
  if(error)throw error;
+ if(epoch!==sessionEpoch)return false;
  if(!adminRole(user)){await db.auth.signOut();showLogin('Esta cuenta no tiene permisos de administrador.');return false}
  const {data:aal,error:aalError}=await db.auth.mfa.getAuthenticatorAssuranceLevel();
  if(aalError)throw aalError;
- if(aal?.currentLevel!=='aal2'){setAuthView('mfa');return false}
+ if(epoch!==sessionEpoch)return false;
+ if(aal?.currentLevel!=='aal2'){$('auth-status').textContent='Se requiere el segundo factor de seguridad.';setAuthView('mfa');return false}
  $('admin-email').textContent=user.email||'Administrador';
  setAuthView('app');
  try{await loadAll()}catch(err){console.error('Carga inicial del catálogo',err)}
  return true
+}
+function clearPrivateView(){
+ sessionEpoch++;
+ products=[];categories=[];editing=null;catalogReady=false;
+ $('products').replaceChildren();
+ for(const id of ['products','active','stock','low'])$('stat-'+id).textContent='—';
+ $('admin-email').textContent='';$('whatsapp-number').value='';
+ $('editor').classList.add('hidden');$('site-edit').hidden=true;
 }
 function showLogin(msg=''){setAuthView('login');$('login-error').classList.toggle('hidden',!msg);$('login-error').textContent=msg}
 function showAuthError(err){
@@ -46,13 +60,20 @@ function showAuthError(err){
  else showLogin('No se pudo verificar la sesión.');
 }
 function checkSession(){
+ if(sessionCheck)return sessionCheck;
  const status=$('auth-status'),retry=$('auth-retry');
  if(status)status.textContent='Verificando sesión…';
  retry?.classList.add('hidden');
- return ensureAdmin().catch(showAuthError);
+ sessionCheck=ensureAdmin().catch(showAuthError).finally(()=>{sessionCheck=null});
+ return sessionCheck;
 }
-async function loadAll(){
- if(catalogLoading)return;
+function loadAll(){
+ if(loadPromise)return loadPromise;
+ const epoch=sessionEpoch;
+ loadPromise=loadCatalog(epoch).finally(()=>{loadPromise=null});
+ return loadPromise;
+}
+async function loadCatalog(epoch){
  catalogLoading=true;
  $('products').setAttribute('aria-busy','true');
  if(!catalogReady){$('products').innerHTML='<div class="catalog-loading" role="status">Cargando catálogo…'+ '<div class="catalog-skeleton" aria-hidden="true"></div>'.repeat(3)+'</div>';}
@@ -63,15 +84,36 @@ async function loadAll(){
    db.from('store_settings').select('whatsapp_number').eq('id',1).single()
   ]);
   if(pc.error)throw pc.error;if(cc.error)throw cc.error;if(sc.error)throw sc.error;
+  if(epoch!==sessionEpoch||authState!=='app')return;
   products=pc.data||[];categories=cc.data||[];$('whatsapp-number').value=sc.data?.whatsapp_number||'';
   $('admin-retry').classList.add('hidden');renderCategories();catalogReady=true;renderProducts();
- }catch(error){console.error('Cargar panel',error);$('admin-retry').classList.remove('hidden');toast('Error al cargar datos. Presiona Reintentar.');if(!catalogReady)$('products').innerHTML='<div class="empty">No se pudo cargar el catálogo.</div>';throw error}
+ }catch(error){if(epoch!==sessionEpoch)return;console.error('Cargar panel',error);$('admin-retry').classList.remove('hidden');toast('Error al cargar datos. Presiona Reintentar.');if(!catalogReady)$('products').innerHTML='<div class="empty">No se pudo cargar el catálogo.</div>';throw error}
  finally{catalogLoading=false;$('products').setAttribute('aria-busy','false');}
 }
 function renderCategories(){$('category').innerHTML='<option value="">Sin categoría</option>'+categories.filter(c=>c.is_active).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
 function filtered(){const q=$('search').value.toLowerCase().trim(),f=$('filter').value;return products.filter(p=>{const text=`${p.name} ${p.sku}`.toLowerCase();const low=(p.stock??0)<=(p.low_stock_threshold??3);return(!q||text.includes(q))&&(f==='all'||(f==='active'&&p.is_active)||(f==='inactive'&&!p.is_active)||(f==='low'&&low))})}
-function primaryImage(p){const imgs=[...(p.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));return imgs[0]?.image_url||'assets/logo-timeless-dorado-2026.svg'}
-function renderProducts(){if(!catalogReady)return;const list=filtered();$('stat-products').textContent=products.length;$('stat-active').textContent=products.filter(p=>p.is_active).length;$('stat-stock').textContent=products.reduce((s,p)=>s+(Number(p.stock)||0),0);$('stat-low').textContent=products.filter(p=>(p.stock??0)<=(p.low_stock_threshold??3)).length;$('products').innerHTML=list.length?list.map(p=>`<article class="row"><img class="thumb" src="${esc(primaryImage(p))}" alt=""><div><strong>${esc(p.name)}</strong><div class="muted small">${esc(p.sku)}</div></div><div>${money(p.sale_price_clp??p.price_clp)}${p.sale_price_clp?`<div class="muted small"><s>${money(p.price_clp)}</s></div>`:''}</div><div>Stock: <strong>${Number(p.stock)||0}</strong></div><div><span class="pill ${p.is_active?'ok':'off'}">${p.is_active?'Activo':'Inactivo'}</span></div><div class="actions"><button class="icon" data-edit="${esc(p.id)}">Editar</button><button class="icon" data-toggle="${esc(p.id)}">${p.is_active?'Ocultar':'Activar'}</button></div></article>`).join(''):'<div class="empty">No hay productos que coincidan.</div>'}
+function primaryImage(p){const imgs=[...(p.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));return imgs[0]?.thumb_url||imgs[0]?.catalog_url||imgs[0]?.image_url||'assets/logo-timeless-mariposa-estable.webp'}
+function renderProducts(){
+ if(!catalogReady)return;
+ const list=filtered(),stats=core.computeCatalogStats(products);
+ for(const [id,value] of [['products',stats.total],['active',stats.active],['stock',stats.stock],['low',stats.low]])if($('stat-'+id).textContent!==String(value))$('stat-'+id).textContent=String(value);
+ const markup=list.map(p=>`<article class="row" data-row-id="${esc(p.id)}"><img class="thumb" src="${esc(primaryImage(p))}" width="74" height="74" decoding="async" alt=""><div><strong>${esc(p.name)}</strong><div class="muted small">${esc(p.sku)}</div></div><div>${money(p.sale_price_clp??p.price_clp)}${p.sale_price_clp?`<div class="muted small"><s>${money(p.price_clp)}</s></div>`:''}</div><div>Stock: <strong>${Number(p.stock)||0}</strong></div><div><span class="pill ${p.is_active?'ok':'off'}">${p.is_active?'Activo':'Inactivo'}</span></div><div class="actions"><button class="icon" data-edit="${esc(p.id)}">Editar</button><button class="icon" data-toggle="${esc(p.id)}">${p.is_active?'Ocultar':'Activar'}</button></div></article>`).join('');
+ const container=$('products');
+ if(!list.length){if(!container.querySelector('.empty'))container.innerHTML='<div class="empty">No hay productos que coincidan.</div>';return}
+ const template=document.createElement('template');template.innerHTML=markup;
+ const existing=new Map([...container.children].filter(n=>n.dataset.rowId).map(n=>[n.dataset.rowId,n]));
+ const desired=[...template.content.children].map(fresh=>{
+  const old=existing.get(fresh.dataset.rowId);
+  if(!old)return fresh;
+  const current=old.querySelector('.thumb'),next=fresh.querySelector('.thumb');
+  if(current.getAttribute('src')!==next.getAttribute('src'))current.replaceWith(next);
+  for(let i=1;i<fresh.children.length;i++)if(old.children[i].outerHTML!==fresh.children[i].outerHTML)old.children[i].replaceWith(fresh.children[i]);
+  return old;
+ });
+ const keep=new Set(desired);for(const node of [...container.children])if(!keep.has(node))node.remove();
+ desired.forEach((node,index)=>{if(container.children[index]!==node)container.insertBefore(node,container.children[index]||null)});
+}
+
 const photoInputs=Array.from({length:4},(_,i)=>$('photo-'+(i+1)));
 function pendingFiles(){return photoInputs.flatMap(input=>Array.from(input.files||[]))}
 function renderPendingImages(){const count=editing?.product_images?.length||0;$('pending-images').textContent=count+' guardadas · '+pendingFiles().length+' nuevas · máximo 4';photoInputs.forEach((input,i)=>{input.disabled=i>=Math.max(0,4-count);$('clear-photo-'+(i+1)).disabled=input.disabled})}
@@ -265,7 +307,7 @@ $('login-form').addEventListener('submit',async e=>{
  try{const {error}=await db.auth.signInWithPassword({email:$('login-email').value.trim(),password:$('login-password').value});if(error)return showLogin('No se pudo iniciar sesión. Revisa tus credenciales.');await checkSession()}
  catch(err){showAuthError(err)}finally{button.disabled=false}
 });
-$('logout').addEventListener('click',async()=>{await db.auth.signOut();showLogin()});$('save-whatsapp').addEventListener('click',saveWhatsapp);$('retry-load').addEventListener('click',()=>loadAll().catch(()=>{}));$('apply-stock').addEventListener('click',adjustStock);$('new-product').addEventListener('click',()=>openEditor());$('close-editor').addEventListener('click',closeEditor);$('cancel-editor').addEventListener('click',closeEditor);$('product-form').addEventListener('submit',saveProduct);$('search').addEventListener('input',renderProducts);$('filter').addEventListener('change',renderProducts);$('discount-percent').addEventListener('input',syncDiscountFromPercent);$('sale-price').addEventListener('input',syncDiscountFromPrice);$('price').addEventListener('input',()=>{if($('discount-percent').value)syncDiscountFromPercent();else syncDiscountFromPrice()});
+$('logout').addEventListener('click',()=>void window.TimelessSecurity.logout());$('save-whatsapp').addEventListener('click',saveWhatsapp);$('retry-load').addEventListener('click',()=>loadAll().catch(()=>{}));$('apply-stock').addEventListener('click',adjustStock);$('new-product').addEventListener('click',()=>openEditor());$('close-editor').addEventListener('click',closeEditor);$('cancel-editor').addEventListener('click',closeEditor);$('product-form').addEventListener('submit',saveProduct);$('search').addEventListener('input',renderProducts);$('filter').addEventListener('change',renderProducts);$('discount-percent').addEventListener('input',syncDiscountFromPercent);$('sale-price').addEventListener('input',syncDiscountFromPrice);$('price').addEventListener('input',()=>{if($('discount-percent').value)syncDiscountFromPercent();else syncDiscountFromPrice()});
 document.addEventListener('click',e=>{const edit=e.target.closest('[data-edit]');if(edit)return openEditor(products.find(p=>p.id===edit.dataset.edit));const tog=e.target.closest('[data-toggle]');if(tog)return toggleProduct(tog.dataset.toggle);const pri=e.target.closest('[data-primary]');if(pri)return setPrimary(pri.dataset.primary);const del=e.target.closest('[data-delete-image]');if(del)return deleteImage(del.dataset.deleteImage)});
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor()});
 $('optimize-existing').addEventListener('click',optimizeExistingPhotos);
@@ -288,5 +330,6 @@ $('clean-unused').addEventListener('click',async()=>{
  }catch(e){console.error('Limpieza',e);status.textContent='No se pudo completar la limpieza.'}finally{btn.disabled=false}
 });
 $('auth-retry')?.addEventListener('click',checkSession);
+db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'){clearPrivateView();showLogin();}});
 checkSession();
 })();

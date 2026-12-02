@@ -80,3 +80,24 @@ test('mantiene editor oculto hasta completar carga y decodificación', async ({p
   }
   await expect(page.locator('#site-load-status')).toBeHidden();
 });
+
+test('a catalog refresh preserves the existing row and image nodes',async({page})=>{
+ await installSupabaseMocks(page);
+ await page.goto('/admin.html');
+ const row=page.locator('#products [data-row-id]').first();
+ await expect(row).toBeVisible();
+ const first=await row.elementHandle(),photo=await row.locator('.thumb').elementHandle();
+ let release,startedResolve;
+ const gate=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{startedResolve=resolve});
+ await page.route('**/rest/v1/products?**',async route=>{startedResolve();await gate;await route.fallback()});
+ try{
+  await page.evaluate(()=>document.getElementById('retry-load').click());
+  await started;
+  await expect(page.locator('#products')).toHaveAttribute('aria-busy','true');
+  expect(await first.evaluate(n=>n.isConnected)).toBe(true);
+  await expect(page.locator('#stat-products')).toHaveText('1');
+ }finally{release()}
+ await expect(page.locator('#products')).toHaveAttribute('aria-busy','false');
+ expect(await first.evaluate(n=>n.isConnected)).toBe(true);
+ expect(await photo.evaluate(n=>n.isConnected)).toBe(true);
+});
