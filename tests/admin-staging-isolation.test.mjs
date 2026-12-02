@@ -45,7 +45,7 @@ test('staging storefront renders fresh public cards on first response without pr
  const url='http://127.0.0.1:'+server.address().port;
  try{
   const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-05');
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-06');
   assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
   assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
   file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
@@ -61,7 +61,7 @@ test('QA static branding assets revalidate by content, while admin HTML stays no
   const asset=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp');assert.equal(asset.status,200);
   const etag=asset.headers.get('etag');assert.ok(etag);await asset.arrayBuffer();
   const again=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp',{headers:{'If-None-Match':etag}});assert.equal(again.status,304);
-  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-05/);
+  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-06/);
  }finally{await new Promise(ok=>server.close(ok))}
 });
 
@@ -120,5 +120,30 @@ test('QA font comparison disables external font links only in the opt-in variant
   assert.equal(regular.headers.get('x-timeless-qa-fonts'),'normal');assert.equal(variant.headers.get('x-timeless-qa-fonts'),'system');
   assert.match(await regular.text(),/<link[^>]+href="https:\/\/fonts\.googleapis\.com\/css2/);
   const html=await variant.text();assert.doesNotMatch(html,/<link[^>]+href="https:\/\/fonts\.(?:googleapis|gstatic)\.com/);assert.match(html,/PRUEBA SIN FUENTES EXTERNAS/);
+ }finally{await new Promise(ok=>server.close(ok))}
+});
+
+
+test('QA logo comparison embeds the same branding file only on the opt-in route',async()=>{
+ const server=createAdminStaging({fetcher:async(url)=>{
+  const p=new URL(url).pathname;
+  if(['/rest/v1/products','/rest/v1/store_settings','/rest/v1/site_content'].includes(p))return Response.json([]);
+  throw Error('Unexpected request');
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const url='http://127.0.0.1:'+server.address().port+'/index.html';
+ try{
+  const normal=await fetch(url),variant=await fetch(url+'?qa_fonts=system&qa_logo=inline');
+  assert.equal(normal.status,200);assert.equal(variant.status,200);
+  assert.equal(normal.headers.get('x-timeless-qa-logo'),'normal');assert.equal(variant.headers.get('x-timeless-qa-logo'),'inline');
+  assert.match(await normal.text(),/class="brand-symbol" src="assets\/logo-timeless-mariposa-estable.webp"/);
+  const html=await variant.text();
+  const original=await readFile(new URL('../assets/logo-timeless-mariposa-estable.webp',import.meta.url));
+  for(const cls of ['brand-symbol','story-logo']){
+   const tag=html.match(new RegExp('<img class="'+cls+'" src="data:image/webp;base64,([^"]+)" data-qa-brand-source="assets/logo-timeless-mariposa-estable.webp"'));
+   assert.ok(tag,cls);assert.deepEqual(Buffer.from(tag[1],'base64'),original);
+  }
+  assert.doesNotMatch(html,/\.story \.story-logo\{[^}]*mix-blend-mode:(?:lighten|screen)/);
+  assert.match(html,/LOGO INCORPORADO/);
  }finally{await new Promise(ok=>server.close(ok))}
 });

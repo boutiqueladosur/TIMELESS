@@ -73,7 +73,8 @@
   const imageRevisions=new WeakMap();
   async function prepareImage(el,url){
     if(!el||!url)return false;
-    if(el.getAttribute('src')===url){
+    const embeddedDefault=el.getAttribute('data-qa-brand-source')===url&&/^data:image\/webp;base64,/.test(el.getAttribute('src')||'');
+    if(el.getAttribute('src')===url||embeddedDefault){
       try{await el.decode();return el.naturalWidth>0}catch{return false}
     }
     const revision=(imageRevisions.get(el)||0)+1;imageRevisions.set(el,revision);
@@ -82,7 +83,7 @@
     try{
       await Promise.race([candidate.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Tiempo de carga excedido')),8000)})]);
       if(imageRevisions.get(el)!==revision||!candidate.naturalWidth)return false;
-      if(el.getAttribute('src')!==url)el.src=url;return true;
+      if(el.getAttribute('src')!==url){el.removeAttribute('data-qa-brand-source');el.src=url}return true;
     }catch{return false}finally{clearTimeout(timer)}
   }
 
