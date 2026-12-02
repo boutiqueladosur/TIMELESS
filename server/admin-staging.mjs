@@ -20,8 +20,6 @@ export function isolateSource(source,name){
    output=output.replace(/<meta[^>]+(?:property="og:image"|name="twitter:image")[^>]*>/g,'');
   }
  }
- // Remove production-only storage cleanup IDs and do not allow its execution in QA.
- if(name==='admin-catalog.js')output=output.replace(/const paths=\[["'][^\n]+?\]\.filter\(path=>!refs\.has\(path\)\);/,'const paths=[];');
  if(output.includes(prod)||output.includes(prodKey))throw Error('Production endpoint in staging source');
  return output;
 }

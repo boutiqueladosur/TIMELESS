@@ -21,3 +21,12 @@ test('local administrative preview serves isolated admin and denies source inter
   assert.equal((await fetch(url+'/admin.html',{method:'POST',body:'x'})).status,405);
  }finally{await new Promise(ok=>server.close(ok))}
 });
+
+test('admin v2 removes obsolete fixed-path storage cleanup from source and staging',async()=>{
+ for(const name of ['admin.html','admin-catalog.js']){
+  const source=await readFile(new URL('../'+name,import.meta.url),'utf8');
+  for(const content of [source,isolateSource(source,name)]){
+   assert.doesNotMatch(content,/clean-unused|Eliminar 3 fotografías sobrantes|9418d6d0-8335-46b8-8d17-264250ada776/);
+  }
+ }
+});
