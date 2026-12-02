@@ -14,6 +14,18 @@ const category=p=>{
  if(['mochila','mochilas'].includes(key))return 'Mochilas';
  return raw||(/\bhobo\b/i.test(p.name||'')?'Bolsos':/\bmochila\b/i.test(p.name||'')?'Mochilas':'Carteras');
 };
+const categoryRoutes=Object.freeze({bolsos:'/bolsos/',carteras:'/carteras/',mochilas:'/mochilas/'});
+function categoryOptions(products,selected='todos'){
+ const cats=[...new Set(products.map(category))];
+ if(Object.hasOwn(categoryRoutes,selected)&&!cats.some(c=>norm(c)===selected))cats.push({bolsos:'Bolsos',carteras:'Carteras',mochilas:'Mochilas'}[selected]);
+ return [['todos','Todos'],...cats.sort((a,b)=>a.localeCompare(b,'es')).map(c=>[norm(c),c])];
+}
+function renderCategories(products,selected='todos'){
+ return categoryOptions(products,selected).map(([id,label])=>{
+  const active=selected===id,cls='chip '+(active?'active':'');
+  return Object.hasOwn(categoryRoutes,id)?'<a class="'+cls+'" href="'+categoryRoutes[id]+'" data-cat="'+esc(id)+'"'+(active?' aria-current="true"':'')+'>'+esc(label)+'</a>':'<button class="'+cls+'" type="button" data-cat="'+esc(id)+'" aria-pressed="'+String(active)+'">'+esc(label)+'</button>';
+ }).join('');
+}
 function variant(p,url,kind){const row=(p?.product_images||[]).find(r=>r.image_url===url);try{const u=new URL(row?.[kind+'_url']);return u.origin===storageOrigin&&u.pathname.startsWith('/storage/v1/object/public/product-images/')?u.href:url}catch{return url}}
 function photos(p){
   const rows=[...(p.product_images||[])].sort((a,b)=>Number(b.is_primary)-Number(a.is_primary)||(Number(a.sort_order)||0)-(Number(b.sort_order)||0));
@@ -54,7 +66,7 @@ function productLink(p){return new URL(seoPath(p),linkOrigin).href;}
       +'</div></article>';
   
  }
- return Object.freeze({money,esc,norm,itemPrice,category,variant,photos,productLink,photoAlt,messageLink,renderCard});
+ return Object.freeze({money,esc,norm,itemPrice,category,categoryOptions,renderCategories,variant,photos,productLink,photoAlt,messageLink,renderCard});
 }
 const api=Object.freeze({createRenderer});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;

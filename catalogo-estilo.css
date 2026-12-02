@@ -53,7 +53,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .sort-wrap label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .sort{min-width:190px;border:0;background:transparent;padding:12px 7px;font-size:11px;color:var(--ink)}
 .categories{display:flex;gap:8px;flex-wrap:wrap;padding:22px 0 5px}
-.chip{background:transparent;color:#756d64;border:1px solid var(--line);padding:10px 17px;font-size:10px;text-transform:uppercase;letter-spacing:.08em;transition:.2s}
+.chip{background:transparent;color:#756d64;border:1px solid var(--line);padding:10px 17px;font-size:10px;text-transform:uppercase;letter-spacing:.08em;transition:none}
 .chip.active,.chip:hover{color:white;background:var(--ink);border-color:var(--ink)}
 .meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;padding:18px 0}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px 22px}

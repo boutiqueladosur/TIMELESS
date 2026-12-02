@@ -42,3 +42,14 @@ test('every SSR request fetches fresh public columns; outage returns neutral slo
  const failed=await createLiveHome({template,fetcher:async()=>({ok:false,status:503})});
  assert.equal(failed.status,503);assert.doesNotMatch(failed.body,/<img class="main-img"/);assert.match(failed.body,/photo-placeholder/);
 });
+
+
+test('server categories and selected collection use current active products',()=>{
+ const all=[make('one.webp'),{...make('two.webp'),id:'cartera',name:'Cartera actual',categories:{name:'Carteras'}},{...make('old.webp'),id:'inactive',is_active:false,categories:{name:'Bolsos'}}];
+ const html=renderCurrentHome(template,all,undefined,{selectedCategory:'carteras'});
+ const nav=html.match(/<nav[^>]*id="categories"[^>]*>([\s\S]*?)<\/nav>/)[1];
+ assert.match(nav,/data-cat="carteras" aria-current="true"/);assert.match(nav,/data-cat="mochilas"/);assert.doesNotMatch(nav,/data-cat="bolsos"/);
+ assert.match(html,/id="count"[^>]*>1 producto</);
+ const grid=html.match(/<div id="grid"[\s\S]*?<\/section>/)[0];
+ assert.match(grid,/data-product-id="cartera"/);assert.doesNotMatch(grid,/data-product-id="1c449152/);
+});

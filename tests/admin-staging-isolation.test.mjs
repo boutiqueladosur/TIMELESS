@@ -45,7 +45,7 @@ test('staging storefront renders fresh public cards on first response without pr
  const url='http://127.0.0.1:'+server.address().port;
  try{
   const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-08');
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-09');
   assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
   assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
   file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
@@ -61,7 +61,7 @@ test('QA static branding assets revalidate by content, while admin HTML stays no
   const asset=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp');assert.equal(asset.status,200);
   const etag=asset.headers.get('etag');assert.ok(etag);await asset.arrayBuffer();
   const again=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp',{headers:{'If-None-Match':etag}});assert.equal(again.status,304);
-  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-08/);
+  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-09/);
  }finally{await new Promise(ok=>server.close(ok))}
 });
 
@@ -154,5 +154,33 @@ test('default storefront retains both original font families without remote requ
    assert.equal(bytes.subarray(0,4).toString(),'wOF2');
    assert.deepEqual(Buffer.from(match[1],'base64'),bytes);
   }
+ }finally{await new Promise(ok=>server.close(ok))}
+});
+
+
+test('staging category links render the filtered collection on the first response',async()=>{
+ const server=createAdminStaging({fetcher:async url=>{
+  const p=new URL(url).pathname;
+  if(p==='/rest/v1/products')return Response.json([
+   {id:'qa-car',name:'Cartera QA',is_active:true,price_clp:1000,stock:1,categories:{name:'Carteras'},product_images:[]},
+   {id:'qa-moc',name:'Mochila QA',is_active:true,price_clp:1000,stock:1,categories:{name:'Mochilas'},product_images:[]}
+  ]);
+  if(p==='/rest/v1/store_settings'||p==='/rest/v1/site_content')return Response.json([]);
+  throw Error('Unexpected request');
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const main=await (await fetch(base+'/')).text();
+  const nav=main.match(/<nav[^>]*id="categories"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.match(nav,/data-cat="carteras"/);assert.match(nav,/data-cat="mochilas"/);assert.doesNotMatch(nav,/data-cat="bolsos"/);
+  const redirect=await fetch(base+'/mochilas/',{redirect:'manual'});assert.equal(redirect.status,302);assert.equal(redirect.headers.get('location'),'/index.html?categoria=mochilas#coleccion');
+  const response=await fetch(base+'/mochilas/');assert.equal(response.status,200);
+  const html=await response.text(),grid=html.match(/<div id="grid"[\s\S]*?<\/section>/)[0];
+  assert.match(grid,/data-product-id="qa-moc"/);assert.doesNotMatch(grid,/data-product-id="qa-car"/);
+  assert.match(html,/data-cat="mochilas" aria-current="true"/);
+  assert.match(html,/id="count"[^>]*>1 producto</);
+  const snapshot=JSON.parse(html.match(/id="timeless-live-catalog">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(snapshot.selectedCategory,'mochilas');assert.equal(snapshot.products.length,2);
  }finally{await new Promise(ok=>server.close(ok))}
 });

@@ -18,7 +18,7 @@ async function publicRead(table,params,fetcher,apiOrigin,apiKey){
  if(!response.ok)throw new Error('Public catalog unavailable: '+response.status);
  return response.json();
 }
-export function renderCurrentHome(template,products,whatsapp='56935707722',{siteOrigin='https://www.timelesstco.cl',apiOrigin=origin,fallbackPhone='56935707722'}={}){
+export function renderCurrentHome(template,products,whatsapp='56935707722',{siteOrigin='https://www.timelesstco.cl',apiOrigin=origin,fallbackPhone='56935707722',selectedCategory='todos'}={}){
  const renderer=createRenderer(siteOrigin+'/',{storageOrigin:apiOrigin,linkOrigin:siteOrigin});
  if(!Array.isArray(products))throw new TypeError('Invalid public catalog');
  const active=products.filter(p=>p&&p.is_active===true&&typeof p.id==='string');
@@ -27,22 +27,26 @@ export function renderCurrentHome(template,products,whatsapp='56935707722',{site
  const phone=/^\d{8,15}$/.test(String(whatsapp))?String(whatsapp):fallbackPhone;
  const grid=/<div id="grid" class="grid" aria-live="polite" aria-busy="true">[\s\S]*?<\/div>\s*<\/section>/;
  if(!grid.test(template)||!template.includes('</body>'))throw Error('Storefront template missing');
- const cards=ordered.map((p,i)=>renderer.renderCard(p,i,phone).replace('data-product-id=','data-gallery-ready="true" data-product-id=')).join('');
+ const selected=['bolsos','carteras','mochilas'].includes(selectedCategory)?selectedCategory:'todos';
+ const visible=selected==='todos'?ordered:ordered.filter(p=>renderer.norm(renderer.category(p))===selected);
+ const cards=visible.map((p,i)=>renderer.renderCard(p,i,phone).replace('data-product-id=','data-gallery-ready="true" data-product-id=')).join('');
  // Image URLs and data are derived from the same live response. Never reuse an old image snapshot.
  const markup=cards||'<div class="loader" style="grid-column:1/-1">No hay productos disponibles.</div>';
- const initial='<script type="application/json" id="timeless-live-catalog">'+safeJson({products:ordered,whatsapp:phone})+'</script>';
+ const initial='<script type="application/json" id="timeless-live-catalog">'+safeJson({products:ordered,whatsapp:phone,selectedCategory:selected})+'</script>';
  return template.replace(grid,()=>'<div id="grid" class="grid" aria-live="polite" aria-busy="false">'+markup+'</div>\n    </section>')
- .replace(/(<span id="count"[^>]*>)[^<]*(<\/span>)/,(_,a,b)=>a+ordered.length+' producto'+(ordered.length===1?'':'s')+b)
+ .replace(/(<nav\b[^>]*\bid="categories"[^>]*>)[\s\S]*?(<\/nav>)/,(_,a,b)=>a+renderer.renderCategories(ordered,selected)+b)
+ .replace(/(<span id="count"[^>]*>)[^<]*(<\/span>)/,(_,a,b)=>a+visible.length+' producto'+(visible.length===1?'':'s')+b)
+ .replace(/(<span id="filter-label"[^>]*>)[^<]*(<\/span>)/,(_,a,b)=>a+(selected==='todos'?'':'Filtro activo')+b)
  .replace('</body>',()=>initial+'\n</body>');
 }
-export async function createLiveHome({fetcher=fetch,template,apiOrigin=origin,apiKey=key,siteOrigin='https://www.timelesstco.cl',fallbackPhone='56935707722'}={}){
+export async function createLiveHome({fetcher=fetch,template,apiOrigin=origin,apiKey=key,siteOrigin='https://www.timelesstco.cl',fallbackPhone='56935707722',selectedCategory='todos'}={}){
  const html=template??await readTemplate();
  try{
   const [rows,settings]=await Promise.all([
    publicRead('products',{select:columns,is_active:'eq.true',archived_at:'is.null',order:'is_featured.desc,name.asc'},fetcher,apiOrigin,apiKey),
    publicRead('store_settings',{select:'whatsapp_number',id:'eq.1'},fetcher,apiOrigin,apiKey).catch(()=>[])
   ]);
-  return {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0, must-revalidate'},body:renderCurrentHome(html,rows,settings?.[0]?.whatsapp_number??fallbackPhone,{siteOrigin,apiOrigin,fallbackPhone})};
+  return {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0, must-revalidate'},body:renderCurrentHome(html,rows,settings?.[0]?.whatsapp_number??fallbackPhone,{siteOrigin,apiOrigin,fallbackPhone,selectedCategory})};
  }catch{
   // On upstream failure deliver neutral static slots; the browser may retry the live query.
   // Never use previous product photographs to simulate an available catalog.

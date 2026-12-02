@@ -33,11 +33,21 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    if(u.href===src){photoRequests.push(u.href);return route.fulfill({status:200,contentType:'image/png',body:png})}
    forbidden.push(u.href);return route.abort();
   });
+  await page.addInitScript(()=>{
+   window.__categoryRemoved=0;
+   new MutationObserver(ms=>{
+    for(const m of ms)for(const n of m.removedNodes)
+     if(n.nodeType===1&&n.matches?.('[data-cat]'))window.__categoryRemoved++;
+   }).observe(document,{childList:true,subtree:true});
+  });
   for(let i=0;i<3;i++){
    const res=i===0?await page.goto(base+'/index.html'):await page.reload();
-   expect(res.status()).toBe(200);expect(res.headers()['x-timeless-qa']).toBe('QA-20261202-visual-08');
+   expect(res.status()).toBe(200);expect(res.headers()['x-timeless-qa']).toBe('QA-20261202-visual-09');
    await expect(page.locator('#grid')).toHaveAttribute('aria-busy','false');
    await expect(page.locator('#grid .card')).toHaveCount(1);
+   await expect(page.locator('#categories [data-cat]')).toHaveCount(2);
+   await expect(page.locator('#categories [data-cat="carteras"]')).toHaveText('Carteras');
+   expect(await page.evaluate(()=>window.__categoryRemoved)).toBe(0);
    for(const selector of ['.brand-symbol','.story-logo','#grid .main-img']){
     const image=page.locator(selector);
     await expect(image).toHaveAttribute('src',/^data:image\//);
