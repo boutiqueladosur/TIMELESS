@@ -100,5 +100,7 @@ test('QA server gallery preserves card geometry and does not reveal partial bitm
  try{await expect(photo).toHaveCSS('visibility','hidden');before=await card.boundingBox();assertNotEmpty(before)}finally{release()}
  await expect(card).toHaveAttribute('data-qa-gallery-settled','true');await expect(photo).toHaveCSS('visibility','visible');
  const after=await card.boundingBox();expect(Math.abs(after.height-before.height)).toBeLessThan(2);expect(await handle.evaluate(n=>n.isConnected)).toBe(true);expect(requests).toBe(0);
+ await page.locator('#search').fill('not-found');await expect(card).toHaveCount(0);
+ await page.locator('#search').fill('');await expect(card.locator('.main-img')).toBeVisible();
  function assertNotEmpty(rect){expect(rect?.height||0).toBeGreaterThan(100)}
 });

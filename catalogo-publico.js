@@ -314,7 +314,10 @@ async function loadCatalog(){
     const serverCards=[...$('grid').querySelectorAll('[data-product-id]')];
     preserveInitial=Boolean(snapshot)&&serverCards.length===products.length&&serverCards.every((card,i)=>card.dataset.productId===products[i].id)&&$('search').value===''&&!['price-asc','price-desc','name'].includes($('sort').value);
     buildCategories();
-    if(preserveInitial&&$('grid').hasAttribute('data-qa-ssr'))await settleServerGalleries();
+    if($('grid').getAttribute('data-qa-ssr')==='true'){
+     if(preserveInitial)await settleServerGalleries();
+     $('grid').setAttribute('data-qa-ssr','settled');
+    }
     if(!initialDeepLinkHandled){initialDeepLinkHandled=true;const id=new URLSearchParams(location.search).get('producto');if(id&&productById(id))openDetail(id,false)}
   }catch(error){console.error('Catálogo Timeless TCO',error);loadingError=true}finally{clearTimeout(timeout);catalogLoading=false;$('grid').setAttribute('aria-busy','false');if(status)status.textContent=''}
   if(loadingError&&$('grid').querySelector('.card')){
