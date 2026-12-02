@@ -20,7 +20,7 @@ test.afterAll(async()=>{if(server)await new Promise(ok=>server.close(ok))});
 for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
  test('consolidated storefront reloads with decoded brand and catalog '+viewport.width,async({page})=>{
   await page.setViewportSize(viewport);
-  const forbidden=[],errors=[];
+  const forbidden=[],errors=[],photoRequests=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
    const u=new URL(route.request().url());
@@ -30,6 +30,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
     if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
     return route.fulfill({status:200,headers,json:{whatsapp_number:'00000000'}});
    }
+   if(u.href===src){photoRequests.push(u.href);return route.fulfill({status:200,contentType:'image/png',body:png})}
    forbidden.push(u.href);return route.abort();
   });
   for(let i=0;i<3;i++){
@@ -46,8 +47,10 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    expect(await page.evaluate(()=>document.querySelector('#qa-local-fonts').textContent.includes('Montserrat'))).toBe(true);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   }
+  expect(photoRequests).toEqual([]);
   await page.locator('#search').fill('no-existe');await expect(page.locator('#grid .card')).toHaveCount(0);
   await page.locator('#search').fill('');await expect(page.locator('#grid .main-img')).toBeVisible();
+  expect(await page.locator('#grid .main-img').evaluate(async img=>{await img.decode();return img.naturalWidth>0})).toBe(true);
   expect(forbidden).toEqual([]);expect(errors).toEqual([]);
  });
 }
