@@ -155,6 +155,10 @@
   if (!admin) {
     const isPreviewFrame = window.parent !== window && new URLSearchParams(window.location.search).has('preview');
     if (!isPreviewFrame) {
+      const initial=document.getElementById('timeless-qa-site-content');
+      if(initial){
+        try{const content=JSON.parse(initial.textContent);if(content&&typeof content==='object'){apply(document,content);return}}catch(error){console.warn('Contenido inicial no válido',error)}
+      }
       read()
         .then((row) => {
           if (row?.content) apply(document, row.content);

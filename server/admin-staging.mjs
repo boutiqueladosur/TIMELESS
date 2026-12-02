@@ -5,6 +5,7 @@ import {readFile,realpath} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
 import {createLiveHome} from './storefront.mjs';
+import {isStagingPhoto,prepareInitialVisuals} from './qa-initial-visual.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const prod='nfphzvcwxyfkbucwwlcx',stage='yunpjavuwakcjhixrvmv';
 const prodKey='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
@@ -14,7 +15,7 @@ const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; c
 export function isolateSource(source,name){
  let output=source.replaceAll(prod,stage).replaceAll(prodKey,stageKey).replaceAll('56935707722','00000000').replaceAll('https://www.timelesstco.cl','http://127.0.0.1:4176');
  if(name==='admin.html'||name==='index.html'){
-  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS · QA-20261202-visual-03</div>');
+  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS · QA-20261202-visual-04</div>');
   output=output.replace(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i,'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' https://cdn.jsdelivr.net; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: blob: https://'+stage+'.supabase.co; connect-src \'self\' https://'+stage+'.supabase.co wss://'+stage+'.supabase.co; frame-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'self\'">');
   if(name==='index.html'){
    output=output.replace(/(<div id="grid" class="grid" aria-live="polite" aria-busy="true">)[\s\S]*?<\/div>\s*<\/section>/,(_,start)=>start+'<div class="loader">Cargando catálogo ficticio…</div></div></section>');
@@ -26,11 +27,11 @@ export function isolateSource(source,name){
  return output;
 }
 const stageOrigin='https://'+stage+'.supabase.co';
-const revision='QA-20261202-visual-03';
+const revision='QA-20261202-visual-04';
 export function createAdminStaging({fetcher=fetch}={}){
  const safeStageFetch=(url,options={})=>{
   const target=new URL(url);
-  if(target.origin!==stageOrigin||!['/rest/v1/products','/rest/v1/store_settings'].includes(target.pathname)||!['GET','HEAD'].includes(options.method||'GET'))throw Error('Only public staging reads are allowed');
+  if(target.origin!==stageOrigin||!['/rest/v1/products','/rest/v1/store_settings','/rest/v1/site_content'].includes(target.pathname)||!['GET','HEAD'].includes(options.method||'GET'))throw Error('Only public staging reads are allowed');
   return fetcher(target,{...options,redirect:'error'});
  };
  return createServer(async(req,res)=>{
@@ -45,10 +46,20 @@ export function createAdminStaging({fetcher=fetch}={}){
    if(!path.startsWith(await realpath(root)+sep))return send(404,'Not found');
    const content=files.has(name)?isolateSource(await readFile(path,'utf8'),name):await readFile(path);
    if(name==='index.html'){
-    const result=await createLiveHome({template:content,fetcher:safeStageFetch,apiOrigin:stageOrigin,apiKey:stageKey,siteOrigin:'http://127.0.0.1:4176',fallbackPhone:'00000000'});
+    const siteUrl=new URL('/rest/v1/site_content?select=content&id=eq.1',stageOrigin);
+    const [result,siteContent]=await Promise.all([
+     createLiveHome({template:content,fetcher:safeStageFetch,apiOrigin:stageOrigin,apiKey:stageKey,siteOrigin:'http://127.0.0.1:4176',fallbackPhone:'00000000'}),
+     url.searchParams.has('preview')?Promise.resolve(null):safeStageFetch(siteUrl,{headers:{apikey:stageKey,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)}).then(async r=>r.ok?(await r.json())?.[0]?.content:null).catch(()=>null)
+    ]);
     if(result.body.includes(prod)||result.body.includes(prodKey))throw Error('Production endpoint in staging HTML');
-    const body=result.status===200?result.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="true"'):result.body;
-    return send(result.status,body,{...result.headers,'X-Timeless-QA':revision,'X-Timeless-Render':result.status===200?'server':'fallback'});
+    const initial=result.status===200?await prepareInitialVisuals(result.body,{siteContent,fetcher:(target,options)=>{
+     if(!isStagingPhoto(String(target)))throw Error('Only public staging product photographs');
+     return fetcher(target,options);
+    }}):{body:result.body,embedded:0,total:0};
+    const complete=initial.total===initial.embedded;
+    const body=result.status===200?initial.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="'+(complete?'settled':'true')+'"'):initial.body;
+    if(body.includes(prod)||body.includes(prodKey))throw Error('Production endpoint in staging HTML');
+    return send(result.status,body,{...result.headers,'X-Timeless-QA':revision,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
    }
    const headers={'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream','X-Timeless-QA':revision};
    if(asset){

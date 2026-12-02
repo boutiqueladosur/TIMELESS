@@ -56,6 +56,7 @@ function render(){
 // The static HTML contains text and stable media slots, never a photo that may
 // have been removed in the admin panel.
 const absoluteImage=url=>{try{return new URL(url,location.href).href}catch{return String(url||'')}};
+const originalImage=img=>img?.getAttribute('data-origin-src')||img?.getAttribute('src');
 function decodeProductPhoto(url,alt,width=700,height=875,priority='auto'){
   return new Promise((resolve,reject)=>{
     if(!url){reject(new Error('Imagen sin dirección'));return}
@@ -108,7 +109,7 @@ function mountInitialGallery(card,fresh){
 function setProductPhoto(card,url,alt,button){
   const media=card.querySelector('.media'),current=media?.querySelector('img.main-img');
   if(!media||!url)return;
-  if(current&&absoluteImage(current.getAttribute('src'))===absoluteImage(url)){
+  if(current&&absoluteImage(originalImage(current))===absoluteImage(url)){
     // Selecting the already visible photo must cancel a different photo in flight.
     if(card.requestedPhotoUrl&&absoluteImage(card.requestedPhotoUrl)!==absoluteImage(url)){
       card.photoToken=(card.photoToken||0)+1;
@@ -163,7 +164,7 @@ function reconcileGrid(markup){
     const oldThumbs=[...card.querySelectorAll('.thumb')];
     const sameGallery=oldThumbs.length===newThumbs.length&&oldThumbs.every((button,i)=>
       absoluteImage(button.dataset.image)===absoluteImage(newThumbs[i].dataset.image)&&
-      absoluteImage(button.querySelector('img')?.getAttribute('src'))===
+      absoluteImage(originalImage(button.querySelector('img')))===
         absoluteImage(newThumbs[i].querySelector('img')?.getAttribute('src'))
     );
     if(!sameGallery){
@@ -179,8 +180,8 @@ function reconcileGrid(markup){
     // Keep a manually selected photo while it is still part of the current gallery.
     const selected=card.selectedPhotoUrl&&allowed.includes(absoluteImage(card.selectedPhotoUrl))
       ?card.selectedPhotoUrl
-      :previous&&allowed.includes(absoluteImage(previous.getAttribute('src')))
-        ?previous.getAttribute('src')
+      :previous&&allowed.includes(absoluteImage(originalImage(previous)))
+        ?originalImage(previous)
         :null;
     const target=selected||source?.getAttribute('src');
     const chosen=[...card.querySelectorAll('.thumb')].find(b=>absoluteImage(b.dataset.image)===absoluteImage(target));

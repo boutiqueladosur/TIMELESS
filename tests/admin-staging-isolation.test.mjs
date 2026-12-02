@@ -38,18 +38,18 @@ test('staging storefront renders fresh public cards on first response without pr
  const calls=[];let file='first.webp';
  const product=()=>({id:'qa-test',name:'Cartera de prueba',sku:'QA-TEST',price_clp:19990,stock:2,is_active:true,product_images:[{image_url:base+file,catalog_url:base+'catalog-'+file,sort_order:0,is_primary:true}]});
  const server=createAdminStaging({fetcher:async(url,options)=>{
-  calls.push({url:String(url),key:options.headers.apikey,cache:options.cache});
+  calls.push({url:String(url),key:options.headers?.apikey,cache:options.cache});
   return {ok:true,json:async()=>String(url).includes('/products?')?[product(),{...product(),id:'hidden-test',is_active:false}]:[]};
  }});
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
  const url='http://127.0.0.1:'+server.address().port;
  try{
   const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-03');
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-04');
   assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
   assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
   file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
-  assert.equal(calls.length,4);assert.ok(calls.every(c=>c.url.startsWith(origin+'/rest/v1/')&&c.cache==='no-store'&&c.key==='sb_publishable_zu2SXvYiLCd3VOAgnaUh_Q_zCo-hPkr'));
+  const apiCalls=calls.filter(c=>c.url.includes('/rest/v1/'));assert.equal(apiCalls.length,6);assert.ok(apiCalls.every(c=>c.url.startsWith(origin+'/rest/v1/')&&c.cache==='no-store'&&c.key==='sb_publishable_zu2SXvYiLCd3VOAgnaUh_Q_zCo-hPkr'));
  }finally{await new Promise(ok=>server.close(ok))}
 });
 
@@ -61,6 +61,29 @@ test('QA static branding assets revalidate by content, while admin HTML stays no
   const asset=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp');assert.equal(asset.status,200);
   const etag=asset.headers.get('etag');assert.ok(etag);await asset.arrayBuffer();
   const again=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp',{headers:{'If-None-Match':etag}});assert.equal(again.status,304);
-  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-03/);
+  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-04/);
+ }finally{await new Promise(ok=>server.close(ok))}
+});
+
+
+test('QA first response includes current hero text and bytes from only current public image URLs',async()=>{
+ const origin='https://yunpjavuwakcjhixrvmv.supabase.co';
+ const base=origin+'/storage/v1/object/public/product-images/qa/';let current='fresh.webp';const calls=[];
+ const server=createAdminStaging({fetcher:async(url,opts)=>{
+  calls.push(String(url));const p=new URL(url).pathname;
+  if(p==='/rest/v1/products')return Response.json([{id:'qa',name:'QA',sku:'QA',price_clp:1000,is_active:true,stock:1,product_images:[{image_url:base+current,is_primary:true}]}]);
+  if(p==='/rest/v1/site_content')return Response.json([{content:{hero_title:'Actual <seguro>',hero_text:'Texto vigente'}}]);
+  if(p==='/rest/v1/store_settings')return Response.json([]);
+  if(p.startsWith('/storage/v1/object/public/product-images/'))return new Response(Buffer.from('fake-image-test'),{headers:{'Content-Type':'image/webp'}});
+  throw Error('Unexpected request');
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const url='http://127.0.0.1:'+server.address().port+'/index.html';
+ try{
+  const res=await fetch(url),html=await res.text();assert.equal(res.status,200);assert.equal(res.headers.get('x-timeless-initial-images'),'1/1');
+  assert.match(html,/id="hero-commercial-slogan">Actual &lt;seguro&gt;<\/p>/);assert.match(html,/id="hero-commercial-text">Texto vigente<\/p>/);
+  assert.match(html,/src="data:image\/webp;base64,[^"]+" data-origin-src="[^"]+fresh.webp"/);assert.match(html,/data-qa-ssr="settled"/);assert.doesNotMatch(html,/Detalles que reflejan tu esencia\./);
+  current='replacement.webp';const next=await (await fetch(url)).text();assert.doesNotMatch(next,/fresh\.webp/);assert.match(next,/replacement\.webp/);
+  assert.ok(calls.every(u=>u.startsWith(origin+'/')));
  }finally{await new Promise(ok=>server.close(ok))}
 });
