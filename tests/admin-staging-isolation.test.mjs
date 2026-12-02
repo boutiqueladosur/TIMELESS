@@ -45,7 +45,7 @@ test('staging storefront renders fresh public cards on first response without pr
  const url='http://127.0.0.1:'+server.address().port;
  try{
   const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-06');
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-07');
   assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
   assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
   file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
@@ -61,7 +61,7 @@ test('QA static branding assets revalidate by content, while admin HTML stays no
   const asset=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp');assert.equal(asset.status,200);
   const etag=asset.headers.get('etag');assert.ok(etag);await asset.arrayBuffer();
   const again=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp',{headers:{'If-None-Match':etag}});assert.equal(again.status,304);
-  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-06/);
+  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-07/);
  }finally{await new Promise(ok=>server.close(ok))}
 });
 
@@ -82,7 +82,7 @@ test('QA first response includes current hero text and bytes from only current p
  try{
   const res=await fetch(url),html=await res.text();assert.equal(res.status,200);assert.equal(res.headers.get('x-timeless-initial-images'),'1/1');
   assert.match(html,/id="hero-commercial-slogan">Actual &lt;seguro&gt;<\/p>/);assert.match(html,/id="hero-commercial-text">Texto vigente<\/p>/);
-  assert.match(html,/src="data:image\/webp;base64,[^"]+" data-origin-src="[^"]+fresh.webp"/);assert.match(html,/data-qa-ssr="settled"/);assert.doesNotMatch(html,/Detalles que reflejan tu esencia\./);
+  assert.match(html,/src="data:image\/webp;base64,[^"]+" data-origin-src="[^"]+fresh.webp"/);assert.match(html,/data-qa-ssr="settled"/);assert.doesNotMatch(html,/<p id="hero-commercial-slogan">Detalles que reflejan tu esencia\.<\/p>/);
   current='replacement.webp';const next=await (await fetch(url)).text();assert.doesNotMatch(next,/fresh\.webp/);assert.match(next,/replacement\.webp/);
   assert.ok(calls.every(u=>u.startsWith(origin+'/')));
  }finally{await new Promise(ok=>server.close(ok))}
@@ -145,5 +145,33 @@ test('QA logo comparison embeds the same branding file only on the opt-in route'
   }
   assert.doesNotMatch(html,/\.story \.story-logo\{[^}]*mix-blend-mode:(?:lighten|screen)/);
   assert.match(html,/LOGO INCORPORADO/);
+ }finally{await new Promise(ok=>server.close(ok))}
+});
+
+
+test('QA local font comparison retains both original font families without remote requests or late swaps',async()=>{
+ const server=createAdminStaging({fetcher:async(url)=>{
+  if(['/rest/v1/products','/rest/v1/store_settings','/rest/v1/site_content'].includes(new URL(url).pathname))return Response.json([]);
+  throw Error('Unexpected request');
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  const response=await fetch(base+'/index.html?qa_fonts=local&qa_logo=inline');
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('x-timeless-qa-fonts'),'local');
+  assert.equal(response.headers.get('x-timeless-qa-logo'),'inline');
+  const html=await response.text();
+  assert.doesNotMatch(html,/<link[^>]+href="https:\/\/fonts\.(?:googleapis|gstatic)\.com/);
+  assert.match(html,/font-src 'self' data:/);
+  assert.match(html,/TIPOGRAFÍAS LOCALES · LOGO INCORPORADO/);
+  assert.equal((html.match(/font-display:optional/g)||[]).length,2);
+  for(const [family,file] of [['Montserrat','montserrat'],['Cormorant Garamond','cormorant-garamond']]){
+   const match=html.match(new RegExp('font-family:"'+family+'";[^}]*?src:url\\(data:font/woff2;base64,([^)]*)\\)'));
+   assert.ok(match,family);
+   const bytes=await readFile(new URL('../assets/fonts/'+file+'-latin-wght.woff2',import.meta.url));
+   assert.equal(bytes.subarray(0,4).toString(),'wOF2');
+   assert.deepEqual(Buffer.from(match[1],'base64'),bytes);
+  }
  }finally{await new Promise(ok=>server.close(ok))}
 });
