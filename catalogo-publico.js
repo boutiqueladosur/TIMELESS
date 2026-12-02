@@ -134,7 +134,7 @@ function mountInitialGallery(card,fresh){
   card.photoToken=token;
   const primary=decodeProductPhoto(mainUrl,source.alt,700,875,source.getAttribute('fetchpriority')||'auto').catch(()=>null);
   const minis=buttons.map(async button=>{
-    const copy=button.cloneNode(false);
+    const copy=document.importNode(button,false);
     const img=button.querySelector('img');
     try{copy.append(await decodeProductPhoto(img?.getAttribute('src'),'',200,200,'low'))}
     catch{copy.disabled=true;copy.setAttribute('aria-label','Fotografía no disponible')}
