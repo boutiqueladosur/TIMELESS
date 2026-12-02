@@ -40,3 +40,36 @@ test('public product gallery reveals decoded photos together and never requests 
  await page.locator('#search').fill('Pulso');
  expect(await node.evaluate(el=>el.isConnected)).toBe(true);
 });
+
+test('server-rendered current gallery is hydrated without replacing images or re-fetching products',async({page})=>{
+ const {renderCurrentHome}=await import('../../server/storefront.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const template=await readFile('index.html','utf8');
+ const id='1c449152-a5ec-4bb3-9788-d2338bf0ab05';
+ const host='https://nfphzvcwxyfkbucwwlcx.supabase.co';
+ const src=host+'/storage/v1/object/public/product-images/'+id+'/ssr-current.png';
+ const product={id,name:'Pulso Urbano actual',sku:'TEST',price_clp:19990,stock:1,is_active:true,categories:{name:'Mochilas'},product_images:[{image_url:src,sort_order:0,is_primary:true}]};
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP3sAAAAASUVORK5CYII=','base64');
+ let productRequests=0;
+ await page.route(host+'/**',async route=>{
+  const url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,accept,content-type','access-control-allow-methods':'GET,OPTIONS'};
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  if(url.pathname.includes('/rest/v1/products')){productRequests++;return route.fulfill({status:500,headers})}
+  if(url.pathname.includes('/rest/v1/store_settings'))return route.fulfill({status:200,headers,json:{whatsapp_number:'56935707722'}});
+  if(url.pathname.includes('/rest/v1/site_content'))return route.fulfill({status:200,headers,json:{content:{},updated_at:'2026-12-02T10:00:00Z'}});
+  if(url.pathname.includes('/product-images/'))return route.fulfill({status:200,headers,body:png,contentType:'image/png'});
+  return route.fulfill({status:404,headers});
+ });
+ await page.addInitScript(()=>{
+  window.__ssrRemovals=0;
+  new MutationObserver(ms=>{for(const m of ms)for(const n of m.removedNodes)if(n.nodeType===1&&(n.matches?.('#grid .main-img')||n.classList?.contains('main-img')))window.__ssrRemovals++}).observe(document,{childList:true,subtree:true});
+ });
+ await page.route('http://127.0.0.1:4173/',route=>route.fulfill({status:200,contentType:'text/html',body:renderCurrentHome(template,[product])}));
+ await page.goto('/');
+ const photo=page.locator('#grid .main-img');
+ await expect(photo).toHaveAttribute('src',src);
+ await expect(page.locator('#grid')).toHaveAttribute('aria-busy','false');
+ await expect(page.locator('#count')).toHaveText('1 producto');
+ expect(productRequests).toBe(0);
+ expect(await page.evaluate(()=>window.__ssrRemovals)).toBe(0);
+});
