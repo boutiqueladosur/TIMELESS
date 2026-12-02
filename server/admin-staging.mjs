@@ -1,0 +1,46 @@
+/** Admin QA only, localhost, isolated Supabase. No production network endpoints. */
+import {createServer} from 'node:http';
+import {readFile,realpath} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {resolve,extname,sep} from 'node:path';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const prod='nfphzvcwxyfkbucwwlcx',stage='yunpjavuwakcjhixrvmv';
+const prodKey='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
+const stageKey='sb_publishable_zu2SXvYiLCd3VOAgnaUh_Q_zCo-hPkr';
+const files=new Set(['admin.html','index.html','admin-core.js','admin-catalog.js','security-admin.js','site-content.js','public-data.js','public-renderer.js','catalogo-publico.js','catalogo-estilo.css']);
+const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.avif':'image/avif','.ico':'image/x-icon','.woff2':'font/woff2'};
+export function isolateSource(source,name){
+ let output=source.replaceAll(prod,stage).replaceAll(prodKey,stageKey).replaceAll('56935707722','00000000').replaceAll('https://www.timelesstco.cl','http://127.0.0.1:4176');
+ if(name==='admin.html'||name==='index.html'){
+  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS</div>');
+  output=output.replace(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i,'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' https://cdn.jsdelivr.net; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: blob: https://'+stage+'.supabase.co; connect-src \'self\' https://'+stage+'.supabase.co wss://'+stage+'.supabase.co; frame-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'self\'">');
+  if(name==='index.html'){
+   output=output.replace(/(<div id="grid" class="grid" aria-live="polite" aria-busy="true">)[\s\S]*?<\/div>\s*<\/section>/,(_,start)=>start+'<div class="loader">Cargando catálogo ficticio…</div></div></section>');
+   output=output.replace(/(<script[^>]*id="catalog-schema"[^>]*>)[\s\S]*?<\/script>/,(_,start)=>start+'{} </script>');
+   output=output.replace(/<meta[^>]+(?:property="og:image"|name="twitter:image")[^>]*>/g,'');
+  }
+ }
+ // Remove production-only storage cleanup IDs and do not allow its execution in QA.
+ if(name==='admin-catalog.js')output=output.replace(/const paths=\[["'][^\n]+?\]\.filter\(path=>!refs\.has\(path\)\);/,'const paths=[];');
+ if(output.includes(prod)||output.includes(prodKey))throw Error('Production endpoint in staging source');
+ return output;
+}
+export function createAdminStaging(){
+ return createServer(async(req,res)=>{
+  const send=(status,body,headers={})=>{res.writeHead(status,{'Cache-Control':'no-store','X-Robots-Tag':'noindex,nofollow','X-Content-Type-Options':'nosniff',...headers});res.end(req.method==='HEAD'?undefined:body)};
+  if(!['GET','HEAD'].includes(req.method))return send(405,'Local files only');
+  try{
+   const url=new URL(req.url,'http://127.0.0.1:4176');
+   const name=url.pathname==='/'?'admin.html':decodeURIComponent(url.pathname).slice(1);
+   const asset=/^assets\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:png|jpe?g|webp|svg|avif|ico|woff2)$/i.test(name);
+   if(!files.has(name)&&!asset)return send(404,'Not available in administrative staging');
+   const path=await realpath(resolve(root,name));
+   if(!path.startsWith(await realpath(root)+sep))return send(404,'Not found');
+   const content=files.has(name)?isolateSource(await readFile(path,'utf8'),name):await readFile(path);
+   return send(200,content,{'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream'});
+  }catch(error){return send(error?.code==='ENOENT'?404:503,'Staging resource unavailable')}
+ });
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ const server=createAdminStaging();server.listen(4176,'127.0.0.1',()=>console.log('ADMIN V2 STAGING ONLY: http://127.0.0.1:4176/admin.html'));
+}
