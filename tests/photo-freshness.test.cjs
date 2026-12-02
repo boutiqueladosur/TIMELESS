@@ -13,9 +13,8 @@ test('all public product cards have stable 4:5 media boxes',()=>{
  for(const [card,id] of cards){
    assert.match(card,/class="media"/,'media missing '+id);
    assert.match(card,/class="thumbs"/,'thumbs missing '+id);
-   // Older snapshots remain valid during the transition; the catalog sync
-   // guarantees publication of real src attributes for every active item.
-   assert.ok(/class="photo-placeholder"/.test(card)||/<img class="main-img" src="https:/.test(card),'No image slot '+id);
+   assert.match(card,/class="photo-placeholder"/,'No image slot '+id);
+   assert.doesNotMatch(card,/<img\b|data-image=/,'Static product photograph '+id);
  }
  assert.match(css,/#grid \.media > \.main-img\{/);
 });
@@ -34,12 +33,16 @@ test('user photo selection is constrained to current catalog URLs',()=>{
  assert.match(script,/card\.selectedPhotoUrl=url/);
 });
 
-test('initial photograph URLs are generated from public Supabase fields',()=>{
+test('static photo placeholders never embed catalog images',()=>{
  const snapshot=fs.readFileSync('sync-catalog.mjs','utf8');
- assert.match(snapshot,/function liveGallery\(p,priority/);
- assert.match(snapshot,/safeImage\(first\.catalog_url\)\|\|safeImage\(first\.image_url\)/);
- assert.match(snapshot,/x=x\.replace\(currentImage,\(\)=>mainHTML\)/);
- assert.match(snapshot,/result=result\.replace\(\/<img/);
+ assert.match(snapshot,/function liveGallery\(\)/);
+ assert.match(snapshot,/const renderedGallery=pendingPhoto/);
+ assert.match(snapshot,/const image=pendingPhoto/);
+ for(const file of ['mochilas/index.html','producto/cartera-mochila-pulso-urbano-negro/index.html']){
+  const page=fs.readFileSync(file,'utf8');
+  assert.match(page,/class="seo-pending"/,file);
+  assert.doesNotMatch(page,/<img[^>]*src="https:\/\/[^"]*\/product-images\//,file);
+ }
 });
 
 test('browser gallery code retains stable scroll styles and avoids second contact render',()=>{

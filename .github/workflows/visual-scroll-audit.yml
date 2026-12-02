@@ -25,7 +25,7 @@ jobs:
           google-chrome --version
       - name: Scroll actual published site and inspect image stability
         run: node qa/visual-scroll-audit.mjs
-      - name: Verify photographs still load with Supabase REST unavailable
+      - name: Verify outdated photographs never load with Supabase REST unavailable
         run: BLOCK_CATALOG_API=1 node qa/visual-scroll-audit.mjs
       - name: Upload diagnostic screenshots and report
         if: always()

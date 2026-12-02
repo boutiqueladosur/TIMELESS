@@ -1,6 +1,6 @@
 /**
  * Sync static SEO metadata and visible PRODUCT TEXT from the live public
- * Supabase catalog, including stable first-paint image src from product_images.
+ * Supabase catalog. Visible photos are retrieved only from the live catalog.
  * node sync-catalog.mjs        write changed files
  * node sync-catalog.mjs --check   report drift without changing files
  */
@@ -18,26 +18,10 @@ function safeImage(url){
  try{const u=new URL(url);return u.origin==='https://nfphzvcwxyfkbucwwlcx.supabase.co'&&u.pathname.startsWith('/storage/v1/object/public/product-images/')?u.href:null}catch{return null}
 }
 
-function displayedPhotoAlt(p,row,i){
- const custom=String(row.alt_text||'').trim();
- return custom&&custom!==p.name?custom:p.name+' — fotografía '+(i+1);
+function liveGallery(){
+ return {mainHTML:"<div class=\"photo-placeholder\" aria-hidden=\"true\"></div>",thumbs:"<div class=\"thumbs\" aria-hidden=\"true\"></div>"};
 }
-function liveGallery(p,priority='auto'){
- const pictures=ordered(p);
- if(!pictures.length)throw Error('Active product missing photos: '+p.id);
- const first=pictures[0],main=safeImage(first.catalog_url)||safeImage(first.image_url);
- if(!main)throw Error('Active product missing catalog image: '+p.id);
- const mainHTML='<img class="main-img" src="'+escapeHTML(main)+'" width="700" height="875" alt="'+escapeHTML(displayedPhotoAlt(p,first,0))+'" loading="eager" fetchpriority="'+priority+'" decoding="sync">';
- const thumbs=pictures.length>1?
-   '<div class="thumbs">'+pictures.map((row,i)=>{
-     const src=safeImage(row.thumb_url)||safeImage(row.image_url);
-     const catalog=safeImage(row.catalog_url)||safeImage(row.image_url);
-     if(!src||!catalog)throw Error('Invalid thumbnail for '+p.id);
-     return '<button type="button" class="thumb '+(i===0?'active':'')+'" data-image="'+escapeHTML(catalog)+'" data-alt="'+escapeHTML(displayedPhotoAlt(p,row,i))+'" aria-label="Fotografía '+(i+1)+' de '+escapeHTML(p.name)+'"><img src="'+escapeHTML(src)+'" width="200" height="200" alt="" loading="eager" decoding="sync"></button>';
-   }).join('')+'</div>':
-   '<div class="thumbs" aria-hidden="true"></div>';
- return {mainHTML,thumbs,pictures};
-}
+const pendingPhoto="<img class=\"seo-pending\" src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" width=\"700\" height=\"875\" alt=\"\">";
 
 function inner(html,regex,value){
  return html.replace(regex,(_match,a,_old,b)=>a+escapeHTML(value)+b);
@@ -66,7 +50,7 @@ export function updateHome(html,byId){
   const normal=Number(p.price_clp)||0,now=price(p);
   const old=normal>now&&now>0?'<span class="old">'+escapeHTML(money(normal))+'</span>':'';
   x=x.replace(/<div class="price">[\s\S]*?<\/div>/,'<div class="price">'+old+'<span class="current">'+(now>0?escapeHTML(money(now)):'Consultar')+'</span></div>');
-  const {mainHTML,thumbs}=liveGallery(p,count<=3?'high':'auto');
+  const {mainHTML,thumbs}=liveGallery();
   const currentImage=/<div class="photo-placeholder"[^>]*><\/div>|<img class="main-img"[^>]*>/;
   if(!currentImage.test(x))throw Error('Missing product image slot for '+p.id);
   x=x.replace(currentImage,()=>mainHTML);
@@ -114,11 +98,7 @@ export function updateProduct(html,p){
   if(doc.offers){doc.offers.price=now;doc.offers.availability='https://schema.org/'+(Number(p.stock)>0?'InStock':'OutOfStock')}
  });
  x=schema(x,'seo-breadcrumb-schema',doc=>{const last=doc.itemListElement?.at(-1);if(last)last.name=p.name});
- const renderedGallery=ordered(p).map((row,i)=>{
-  const src=safeImage(row.detail_url)||safeImage(row.image_url);
-  if(!src)throw Error('Invalid product photo '+p.id);
-  return '<img class="seo-photo" src="'+escapeHTML(src)+'" width="700" height="875" alt="'+escapeHTML(p.name+' — fotografía '+(i+1))+'" loading="eager" decoding="sync"'+(i===0?' fetchpriority="high"':'')+'>';
- }).join('');
+ const renderedGallery=pendingPhoto;
  if(!/<div class="seo-gallery" id="seo-gallery">[\s\S]*?<\/div>/.test(x))throw Error('Product gallery missing '+p.id);
  return x.replace(/(<div class="seo-gallery" id="seo-gallery">)[\s\S]*?(<\/div>)/,(_full,opening,closing)=>opening+renderedGallery+closing);
 }
@@ -130,9 +110,7 @@ export function updateCategory(html,bySlug){
   let result=inner(card,/(<h2>)([^<]*)(<\/h2>)/,p.name);
   result=inner(result,/(<\/a><p>)([^<]*)(<\/p>)/,p.description||p.name);
   result=inner(result,/(<p class="seo-price">)([^<]*)(<\/p>)/,money(price(p)));
-  const row=ordered(p)[0],src=row&&(safeImage(row.catalog_url)||safeImage(row.image_url));
-  if(!src)throw Error('Category card missing photo: '+p.name);
-  const image='<img class="seo-photo" src="'+escapeHTML(src)+'" width="700" height="875" alt="'+escapeHTML(p.name)+'" loading="eager" decoding="sync">';
+  const image=pendingPhoto;
   if(!/<img\b[^>]*>/.test(result))throw Error('Category img missing for '+p.name);
   result=result.replace(/<img\b[^>]*>/,()=>image);
   return result;
