@@ -54,11 +54,20 @@ try{
  await command('Runtime.enable');
  if(process.env.BLOCK_CATALOG_API==='1'){
    await command('Network.enable');
-   // A real static first paint must show the photos even when the live CMS
-   // and product API are unavailable. Public Storage image files stay allowed.
+   // An unavailable catalog must not display outdated product photos.
    await command('Network.setBlockedURLs',{urls:['*supabase.co/rest/v1/*']});
  }
  await command('Page.navigate',{url:'https://www.timelesstco.cl/'});
+ if(process.env.BLOCK_CATALOG_API==='1'){
+   const blocked=await eventually(async()=>{
+     const state=await evaluate("(()=>{const g=document.getElementById('grid');if(!g||g.getAttribute('aria-busy')!=='false')return null;return{photos:g.querySelectorAll('img.main-img,.thumb img').length,slots:g.querySelectorAll('.photo-placeholder').length,requests:performance.getEntriesByType('resource').filter(x=>x.name.includes('/product-images/')).length}})()");
+     return state&&state.slots>0?state:null;
+   });
+   if(blocked.photos||blocked.requests)throw Error('Old product images loaded before live verification: '+JSON.stringify(blocked));
+   await screenshot('api-blocked');
+   console.log(JSON.stringify(blocked));
+   fs.writeFileSync('visual-scroll-artifacts/blocked-report.json',JSON.stringify(blocked,null,2));
+ }else{
  const ready=await eventually(async()=>{
   const stats=await evaluate("(()=>{const img=[...document.querySelectorAll('#grid img.main-img')];return{count:img.length,loaded:img.filter(x=>x.complete&&x.naturalWidth>0).length}})()");
   return stats?.count===14&&stats.loaded===14?stats:null;
@@ -96,6 +105,7 @@ try{
  console.log(JSON.stringify(report,null,2));
  fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
  if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
+ }
 }finally{
  ws?.close();
  chrome.kill();
