@@ -37,7 +37,8 @@ test('All commercial products have unique canonical and coherent structured data
     assert.equal(breadcrumbs.itemListElement.length,3,file+' breadcrumbs count');
     assert.equal(breadcrumbs.itemListElement[0].item,BASE);
     assert.equal(breadcrumbs.itemListElement[2].item,canonical);
-    assert.ok(product.image?.length>0,file+' missing images');
+    if(/data-photo-count="0"/.test(html))assert.ok(!product.image?.length,file+' must not retain deleted images');
+    else assert.ok(product.image?.length>0,file+' missing images');
     assert.equal(product.offers.shippingDetails?.['@type'],'OfferShippingDetails',file+' shipping type');
     assert.equal(product.offers.shippingDetails?.shippingDestination?.addressCountry,'CL',file+' shipping coverage');
     assert.ok(/cotización individual/.test(product.offers.shippingDetails.description),file+' quoted dispatch');
