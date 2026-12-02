@@ -101,6 +101,8 @@ test('QA server gallery preserves card geometry and does not reveal partial bitm
  await expect(card).toHaveAttribute('data-qa-gallery-settled','true');await expect(photo).toHaveCSS('visibility','visible');
  const after=await card.boundingBox();expect(Math.abs(after.height-before.height)).toBeLessThan(2);expect(await handle.evaluate(n=>n.isConnected)).toBe(true);expect(requests).toBe(0);
  await page.locator('#search').fill('not-found');await expect(card).toHaveCount(0);
+ await expect(page.locator('#grid')).toContainText('No hay productos que coincidan.');
+ await expect(page.locator('#count')).toHaveText('0 productos');
  await page.locator('#search').fill('');await expect(card.locator('.main-img')).toBeVisible();
  function assertNotEmpty(rect){expect(rect?.height||0).toBeGreaterThan(100)}
 });

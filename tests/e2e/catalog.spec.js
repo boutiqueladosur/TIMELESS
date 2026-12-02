@@ -35,6 +35,12 @@ test.describe('Catálogo y rechazo efectivo de concurrencia', () => {
     });
     await expect(page.locator('#products')).toContainText('Bandolera Sur Concurrencia');
     expect(state.productPatchCount).toBe(1);
+    const row=page.locator('[data-row-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]');
+    await expect(row.locator(':scope > *')).toHaveCount(6);
+    await expect(row.locator(':scope > div').nth(0)).toContainText('TLC-001');
+    await expect(row.locator(':scope > div').nth(1)).toContainText('$45.000');
+    await expect(row.locator(':scope > div').nth(2)).toContainText('Stock: 5');
+    await expect(row.locator('.thumb')).toHaveCount(1);
   });
 });
 

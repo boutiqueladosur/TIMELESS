@@ -128,7 +128,10 @@ function renderProducts(){
   if(!old)return fresh;
   const current=old.querySelector('.thumb'),next=fresh.querySelector('.thumb');
   if(current.getAttribute('src')!==next.getAttribute('src'))current.replaceWith(next);
-  for(let i=1;i<fresh.children.length;i++)if(old.children[i].outerHTML!==fresh.children[i].outerHTML)old.children[i].replaceWith(fresh.children[i]);
+  // Moving a node out of the template mutates its live HTMLCollection.
+  // Snapshot the columns first, so updating the name cannot shift the price or stock.
+  const columns=[...fresh.children];
+  for(let i=1;i<columns.length;i++)if(old.children[i].outerHTML!==columns[i].outerHTML)old.children[i].replaceWith(columns[i]);
   return old;
  });
  const keep=new Set(desired);for(const node of [...container.children])if(!keep.has(node))node.remove();

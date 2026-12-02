@@ -143,6 +143,8 @@ function reconcileGrid(markup){
   const before=[...grid.children],next=[...template.content.children];
   const oldById=new Map(before.filter(el=>el.dataset.productId).map(el=>[el.dataset.productId,el]));
   const desired=next.map(fresh=>{
+    // Empty/error states are status nodes, not product cards.
+    if(!fresh.dataset.productId)return fresh;
     let card=oldById.get(fresh.dataset.productId);
     if(!card){
       // The template remains inert; no unprepared image enters the live DOM.
@@ -327,7 +329,8 @@ async function loadCatalog(){
     if(!$('retry-catalog')){const retry=document.createElement('button');retry.type='button';retry.id='retry-catalog';retry.className='details';retry.textContent='Actualizar catálogo';$('count').after(retry);}
     return;
   }
-  $('retry-catalog')?.remove();if(!preserveInitial||loadingError)render();renderCart();
+  // A user may type or change sort while server images are decoding.
+  $('retry-catalog')?.remove();if(!preserveInitial||loadingError||$('search').value!==''||selected!=='todos'||['price-asc','price-desc','name'].includes($('sort').value))render();renderCart();
 }
 document.addEventListener('click',event=>{
   const add=event.target.closest('[data-cart-add]');if(add){if(catalogLoading){return}if(loadingError){const details=add.closest('.card')?.querySelector('.details');if(details)location.href=details.href;return}addCart(add.dataset.cartAdd);return}

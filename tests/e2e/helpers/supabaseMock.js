@@ -392,6 +392,10 @@ export async function installSupabaseMocks(page, options = {}) {
     }
 
     if (pathName.includes('/storage/v1/object/')) {
+      // A storage GET represents image bytes, never an upload JSON response.
+      if (method === 'GET' && pathName.includes('/public/product-images/')) {
+        return route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
+      }
       if (method === 'POST') {
         if (state.failStorageUpload) {
           return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Upload error' }) });
