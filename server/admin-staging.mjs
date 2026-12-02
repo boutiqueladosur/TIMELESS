@@ -26,6 +26,10 @@ export function isolateSource(source,name){
  if(output.includes(prod)||output.includes(prodKey))throw Error('Production endpoint in staging source');
  return output;
 }
+function systemFontVariant(html){
+ return html.replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/gi,'')
+ .replace('QA-20261202-visual-05</div>','QA-20261202-visual-05 · PRUEBA SIN FUENTES EXTERNAS</div>');
+}
 const stageOrigin='https://'+stage+'.supabase.co';
 const revision='QA-20261202-visual-05';
 export function createAdminStaging({fetcher=fetch}={}){
@@ -59,7 +63,8 @@ export function createAdminStaging({fetcher=fetch}={}){
     const complete=initial.total===initial.embedded;
     const body=result.status===200?initial.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="'+(complete?'settled':'true')+'"'):initial.body;
     if(body.includes(prod)||body.includes(prodKey))throw Error('Production endpoint in staging HTML');
-    return send(result.status,body,{...result.headers,'X-Timeless-QA':revision,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
+    const systemFonts=url.searchParams.get('qa_fonts')==='system';
+    return send(result.status,systemFonts?systemFontVariant(body):body,{...result.headers,'X-Timeless-QA-Fonts':systemFonts?'system':'normal','X-Timeless-QA':revision,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
    }
    const headers={'Content-Type':types[extname(path).toLowerCase()]||'application/octet-stream','X-Timeless-QA':revision};
    if(asset){

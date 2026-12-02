@@ -104,3 +104,21 @@ test('QA product without photographs embeds the compact WebP fallback without a 
   assert.match(html,/data-qa-ssr="settled"/);
  }finally{await new Promise(ok=>server.close(ok))}
 });
+
+
+test('QA font comparison disables external font links only in the opt-in variant',async()=>{
+ const server=createAdminStaging({fetcher:async(url)=>{
+  const p=new URL(url).pathname;
+  if(p==='/rest/v1/products'||p==='/rest/v1/store_settings'||p==='/rest/v1/site_content')return Response.json([]);
+  throw Error('Unexpected request');
+ }});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const url='http://127.0.0.1:'+server.address().port+'/index.html';
+ try{
+  const regular=await fetch(url),variant=await fetch(url+'?qa_fonts=system');
+  assert.equal(regular.status,200);assert.equal(variant.status,200);
+  assert.equal(regular.headers.get('x-timeless-qa-fonts'),'normal');assert.equal(variant.headers.get('x-timeless-qa-fonts'),'system');
+  assert.match(await regular.text(),/<link[^>]+href="https:\/\/fonts\.googleapis\.com\/css2/);
+  const html=await variant.text();assert.doesNotMatch(html,/<link[^>]+href="https:\/\/fonts\.(?:googleapis|gstatic)\.com/);assert.match(html,/PRUEBA SIN FUENTES EXTERNAS/);
+ }finally{await new Promise(ok=>server.close(ok))}
+});
