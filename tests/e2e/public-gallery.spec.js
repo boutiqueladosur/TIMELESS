@@ -104,3 +104,30 @@ test('QA server gallery preserves card geometry and does not reveal partial bitm
  await page.locator('#search').fill('');await expect(card.locator('.main-img')).toBeVisible();
  function assertNotEmpty(rect){expect(rect?.height||0).toBeGreaterThan(100)}
 });
+
+
+test('a pending remote QA photo does not hide an already embedded picture',async({page})=>{
+ const {renderCurrentHome}=await import('../../server/storefront.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const template=await readFile('index.html','utf8');
+ const host='https://nfphzvcwxyfkbucwwlcx.supabase.co';
+ const src=host+'/storage/v1/object/public/product-images/qa/first.png';
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP3sAAAAASUVORK5CYII=';
+ const product={id:'qa-mixed',name:'QA mixed',sku:'QA',price_clp:19990,stock:1,is_active:true,categories:{name:'Carteras'},product_images:[{image_url:src,sort_order:0,is_primary:true},{image_url:src.replace('first','second'),sort_order:1,is_primary:false}]};
+ let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+ await page.route(host+'/**',async route=>{
+  const u=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,accept,content-type','access-control-allow-methods':'GET,OPTIONS'};
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  if(u.pathname.includes('/product-images/')){if(u.pathname.endsWith('second.png')){entered();await gate}return route.fulfill({status:200,headers,contentType:'image/png',body:Buffer.from(png,'base64')})}
+  if(u.pathname.includes('/store_settings'))return route.fulfill({status:200,headers,json:{whatsapp_number:'56935707722'}});
+  if(u.pathname.includes('/site_content'))return route.fulfill({status:200,headers,json:{content:{}}});
+  return route.fulfill({status:404,headers});
+ });
+ const html=renderCurrentHome(template,[product]).replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="true"').replace('class="main-img" src="'+src+'"','class="main-img" src="data:image/png;base64,'+png+'" data-origin-src="'+src+'"');
+ await page.route('http://127.0.0.1:4173/',route=>route.fulfill({status:200,contentType:'text/html',body:html}));
+ await page.goto('/',{waitUntil:'domcontentloaded'});await started;
+ const main=page.locator('#grid .main-img');const node=await main.elementHandle();
+ try{await expect(main).toHaveCSS('visibility','visible');await expect(page.locator('#grid .thumb img').last()).toHaveCSS('visibility','hidden')}
+ finally{release()}
+ await expect(page.locator('#grid')).toHaveAttribute('data-qa-ssr','settled');await expect(main).toHaveCSS('visibility','visible');expect(await node.evaluate(n=>n.isConnected)).toBe(true);
+});

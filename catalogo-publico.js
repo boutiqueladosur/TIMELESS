@@ -293,7 +293,7 @@ async function settleServerGalleries(){
    let timer;
    try{await Promise.race([img.decode(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Tiempo de espera de fotografía')),6000)})]);}
    catch{img.classList.add('photo-unavailable');img.closest('button')?.setAttribute('disabled','');}
-   finally{clearTimeout(timer)}
+   finally{clearTimeout(timer);img.setAttribute('data-qa-image-ready','true')}
   }));
   card.setAttribute('data-qa-gallery-settled','true');
  }));

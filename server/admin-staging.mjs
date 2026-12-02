@@ -15,7 +15,7 @@ const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; c
 export function isolateSource(source,name){
  let output=source.replaceAll(prod,stage).replaceAll(prodKey,stageKey).replaceAll('56935707722','00000000').replaceAll('https://www.timelesstco.cl','http://127.0.0.1:4176');
  if(name==='admin.html'||name==='index.html'){
-  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS · QA-20261202-visual-04</div>');
+  output=output.replace(/<title>[^<]*<\/title>/,'<title>TIMELESS STAGING — SOLO PRUEBAS</title>').replace(/<body[^>]*>/,m=>m+'<div style="background:#fff0c9;color:#533b12;text-align:center;padding:10px;font:600 14px system-ui">TIMELESS STAGING · DATOS FICTICIOS · NO REALIZAR PEDIDOS · QA-20261202-visual-05</div>');
   output=output.replace(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i,'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' https://cdn.jsdelivr.net; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: blob: https://'+stage+'.supabase.co; connect-src \'self\' https://'+stage+'.supabase.co wss://'+stage+'.supabase.co; frame-src \'self\'; object-src \'none\'; base-uri \'self\'; form-action \'self\'">');
   if(name==='index.html'){
    output=output.replace(/(<div id="grid" class="grid" aria-live="polite" aria-busy="true">)[\s\S]*?<\/div>\s*<\/section>/,(_,start)=>start+'<div class="loader">Cargando catálogo ficticio…</div></div></section>');
@@ -27,7 +27,7 @@ export function isolateSource(source,name){
  return output;
 }
 const stageOrigin='https://'+stage+'.supabase.co';
-const revision='QA-20261202-visual-04';
+const revision='QA-20261202-visual-05';
 export function createAdminStaging({fetcher=fetch}={}){
  const safeStageFetch=(url,options={})=>{
   const target=new URL(url);

@@ -1,7 +1,7 @@
 /** Staging-only first-paint experiment: current public image bytes, never an old catalog. */
 import {readFile} from 'node:fs/promises';
 const stageOrigin='https://yunpjavuwakcjhixrvmv.supabase.co';
-const localLogo='assets/logo-timeless-dorado-2026.svg';
+const localLogo='assets/logo-timeless-mariposa-estable.webp';
 const maxImageBytes=512*1024,maxTotalBytes=2*1024*1024,maxImages=12;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=s=>JSON.stringify(s).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
@@ -10,7 +10,7 @@ export function isStagingPhoto(src){
 }
 async function readImage(src,fetcher){
  if(src===localLogo){
-  const bytes=await readFile(new URL('../'+localLogo,import.meta.url));return {bytes,type:'image/svg+xml'};
+  const bytes=await readFile(new URL('../'+localLogo,import.meta.url));return {bytes,type:'image/webp'};
  }
  if(!isStagingPhoto(src))return null;
  const response=await fetcher(new URL(src),{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});
