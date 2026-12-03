@@ -142,7 +142,7 @@ const photoInputs=Array.from({length:4},(_,i)=>$('photo-'+(i+1)));
 function pendingFiles(){return photoInputs.flatMap(input=>Array.from(input.files||[]))}
 function renderPendingImages(){const count=editing?.product_images?.length||0;$('pending-images').textContent=count+' guardadas · '+pendingFiles().length+' nuevas · máximo 4';photoInputs.forEach((input,i)=>{input.disabled=i>=Math.max(0,4-count);$('clear-photo-'+(i+1)).disabled=input.disabled})}
 photoInputs.forEach((input,i)=>{input.addEventListener('change',()=>{try{validateImageFiles(pendingFiles())}catch(e){input.value='';toast(e.message)}renderPendingImages()});$('clear-photo-'+(i+1)).addEventListener('click',()=>{input.value='';renderPendingImages()})});
-function openEditor(p=null){if(saving||stockBusy)return;photoInputs.forEach(input=>input.value='');editing=p;$('editor-title').textContent=p?'Editar producto':'Nuevo producto';$('product-id').value=p?.id||'';$('name').value=p?.name||'';$('sku').value=p?.sku||'';$('category').value=p?.category_id||'';$('stock').value=p?.stock??0;$('price').value=p?.price_clp??'';$('sale-price').value=p?.sale_price_clp??'';$('discount-percent').value=(p?.sale_price_clp!=null&&Number(p.price_clp)>0)?Math.round((1-Number(p.sale_price_clp)/Number(p.price_clp))*100):'';$('material').value=p?.material||'';$('color').value=p?.color||'';$('dimensions').value=p?.dimensions||'';$('compartments').value=p?.compartments||'';$('description').value=p?.description||'';$('is-active').checked=p?.is_active??true;$('is-featured').checked=p?.is_featured??false;$('low-threshold').value=p?.low_stock_threshold??3;$('discount-help').textContent=$('discount-percent').value?`Descuento aplicado: ${$('discount-percent').value}%`:'Opcional · se calcula automáticamente.';renderImages(p);renderPendingImages();$('stock-adjustment').classList.toggle('hidden',!p);$('stock-operation').value='entry';$('stock-quantity').value='';renderStockMovement();$('editor').classList.remove('hidden')}
+function openEditor(p=null){if(saving||stockBusy)return;photoInputs.forEach(input=>input.value='');editing=p;$('editor-title').textContent=p?'Editar producto':'Nuevo producto';$('product-id').value=p?.id||'';$('name').value=p?.name||'';$('sku').value=p?.sku||'';$('category').value=p?.category_id||'';$('stock').value=p?.stock??0;$('price').value=p?.price_clp??'';$('sale-price').value=p?.sale_price_clp??'';$('discount-percent').value=(p?.sale_price_clp!=null&&Number(p.price_clp)>0)?Math.round((1-Number(p.sale_price_clp)/Number(p.price_clp))*100):'';$('material').value=p?.material||'';$('color').value=p?.color||'';$('dimensions').value=p?.dimensions||'';$('compartments').value=p?.compartments||'';$('description').value=p?.description||'';$('is-active').checked=p?.is_active??true;$('is-featured').checked=p?.is_featured??false;$('discount-help').textContent=$('discount-percent').value?`Descuento aplicado: ${$('discount-percent').value}%`:'Opcional · se calcula automáticamente.';renderImages(p);renderPendingImages();$('stock-adjustment').classList.toggle('hidden',!p);renderStockTarget();$('editor').classList.remove('hidden')}
 function closeEditor(){if(saving||stockBusy)return;$('editor').classList.add('hidden');editing=null}
 function renderImages(p){const imgs=[...(p?.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));$('existing-images').innerHTML=imgs.map(img=>`<div class="img-card"><img src="${esc(img.image_url)}" alt=""><div class="img-actions">${img.is_primary?'<span class="pill ok">Principal</span>':`<button type="button" class="btn secondary small" data-primary="${esc(img.id)}">Hacer principal</button>`}<button type="button" class="btn danger small" data-delete-image="${esc(img.id)}">Eliminar imagen</button></div></div>`).join('')}
 function storagePathFromUrl(url){return core.storagePathFromUrl(url)}
@@ -234,7 +234,7 @@ async function saveProduct(e){
   if(!name||!sku||rawPrice===''||!Number.isSafeInteger(price)||price<0||price>999999999)throw new Error('Nombre, código y precio entero válido son obligatorios.');
   if(sale!==null&&(!Number.isSafeInteger(sale)||sale<0||sale>price))throw new Error('El precio de oferta debe ser un entero entre cero y el precio normal.');
   validateImageFiles(files);if(files.length+(editing?.product_images?.length||0)>4)throw new Error('Máximo 4 fotografías por producto.');await requireMfa();
-  const threshold=Math.max(0,Math.min(1000000,Math.round(Number($('low-threshold').value)||0)));
+  const threshold=editing?.low_stock_threshold??3;
   const payload={name,sku,slug:slugify(name)+'-'+slugify(sku),category_id:$('category').value||null,description:$('description').value.trim()||null,price_clp:price,sale_price_clp:sale,low_stock_threshold:threshold,is_active:$('is-active').checked,is_featured:$('is-featured').checked,material:$('material').value.trim()||null,color:$('color').value.trim()||null,dimensions:$('dimensions').value.trim()||null,compartments:$('compartments').value.trim()||null,updated_at:new Date().toISOString()};
   saving=true;$('save-product').disabled=true;
   let productId=editing?.id||null,createdNew=false,metadataUpdated=false,createdImages=[];
@@ -323,47 +323,36 @@ async function deleteImage(imageId){
  }
 }
 async function toggleProduct(id){const p=products.find(x=>x.id===id);if(!p)return;try{await requireMfa();const {error}=await db.from('products').update({is_active:!p.is_active,updated_at:new Date().toISOString()}).eq('id',id);if(error)throw error;await loadAll();toast(p.is_active?'Producto ocultado.':'Producto activado.')}catch(err){console.error('Estado de producto',err);toast(err.message||'No se pudo actualizar el producto.')}}
-function renderStockMovement(){
- const current=editing?Number(editing.stock??0):0;
- const operation=$('stock-operation').value,raw=$('stock-quantity').value;
- const movement=core.calculateStockMovement(current,operation,raw);
- const units=n=>new Intl.NumberFormat('es-CL').format(n);
- $('stock-before').textContent=units(current);
- $('stock-delta').textContent=movement.valid?(movement.delta>0?'+':'−')+units(Math.abs(movement.delta)):'—';
- $('stock-delta').dataset.negative=String(movement.valid&&movement.delta<0);
- $('stock-after').textContent=movement.valid?units(movement.result):'—';
- $('stock-help').textContent=movement.valid?(movement.result===0?'El producto quedará sin existencias.':'El resultado puede variar si otro usuario registra un movimiento.'):movement.message;
- $('stock-help').dataset.error=String(!movement.valid&&raw!=='');
- $('apply-stock').disabled=stockBusy||!editing||!movement.valid;
- $('apply-stock').textContent=stockBusy?'Registrando…':movement.valid?(movement.delta>0?'Confirmar ingreso de ':'Confirmar salida de ')+units(movement.quantity)+(movement.quantity===1?' unidad':' unidades'):'Confirmar movimiento';
- return movement;
+function renderStockTarget(){
+ const result=core.calculateStockTarget(editing?.stock??0,$('stock').value);
+ $('stock-help').textContent=result.valid?'Cantidad total disponible. 0 significa agotado.':result.message;
+ $('stock-help').dataset.error=String(!result.valid);
+ $('apply-stock').disabled=stockBusy||!editing||!result.valid||result.delta===0;
+ $('apply-stock').textContent=stockBusy?'Actualizando…':'Actualizar cantidad';
+ return result;
 }
 async function adjustStock(){
  const product=editing;if(saving||stockBusy||!product?.id)return;
- const movement=renderStockMovement();if(!movement.valid)return;
- const movement_type=$('stock-operation').value;
- stockBusy=true;$('stock-operation').disabled=true;$('stock-quantity').disabled=true;$('save-product').disabled=true;renderStockMovement();
+ const result=renderStockTarget();if(!result.valid||!result.delta)return;
+ stockBusy=true;$('stock').disabled=true;$('save-product').disabled=true;renderStockTarget();
  let committed=false;
  try{
   await requireMfa();
-  const {error}=await db.from('inventory_movements').insert({product_id:product.id,movement_type,quantity_delta:movement.delta,note:'Ajuste manual desde editor Timeless TCO'});
+  // Keep the underlying movement ledger; the administrator only enters a total.
+  const {error}=await db.from('inventory_movements').insert({product_id:product.id,movement_type:result.delta>0?'entry':'unavailable',quantity_delta:result.delta,note:'Actualización de cantidad disponible desde editor Timeless TCO'});
   if(error)throw error;
-  committed=true;$('stock-quantity').value='';
+  committed=true;
   await loadAll();
-  if(editing?.id===product.id){
-   editing=products.find(p=>p.id===product.id)||null;
-   if(editing)$('stock').value=editing.stock??0;
-  }
-  toast('Movimiento registrado. Stock actualizado.');
+  if(editing?.id===product.id){editing=products.find(p=>p.id===product.id)||null;if(editing)$('stock').value=editing.stock??0;}
+  toast('Cantidad actualizada.');
  }catch(error){
   console.error('Stock',error);
-  if(committed){closeStockEditorAfterSyncFailure();toast('Movimiento registrado, pero no se pudo recargar el stock. Abre nuevamente el producto después de reintentar la carga.')}
-  else toast(error.message||'No se pudo modificar el stock.');
+  if(committed){editing=null;$('editor').classList.add('hidden');toast('Cambio registrado, pero no se pudo recargar el stock. Reintenta la carga antes de editar.')}
+  else toast(error.message||'No se pudo actualizar la cantidad.');
  }finally{
-  stockBusy=false;$('stock-operation').disabled=false;$('stock-quantity').disabled=false;$('save-product').disabled=false;renderStockMovement();
+  stockBusy=false;$('stock').disabled=false;$('save-product').disabled=false;renderStockTarget();
  }
 }
-function closeStockEditorAfterSyncFailure(){editing=null;$('editor').classList.add('hidden');}
 async function saveWhatsapp(){const number=String($('whatsapp-number').value||'').replace(/\D/g,'');if(!/^\d{8,15}$/.test(number))return toast('Ingresa un número válido con código de país.');$('save-whatsapp').disabled=true;try{await requireMfa();const {error}=await db.from('store_settings').update({whatsapp_number:number,updated_at:new Date().toISOString()}).eq('id',1);if(error)throw error;$('whatsapp-number').value=number;toast('WhatsApp actualizado.')}catch(err){console.error(err);toast(err.message||'No se pudo actualizar WhatsApp.')}finally{$('save-whatsapp').disabled=false}}
 $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();$('login-error').classList.add('hidden');
@@ -371,7 +360,7 @@ $('login-form').addEventListener('submit',async e=>{
  try{const {error}=await db.auth.signInWithPassword({email:$('login-email').value.trim(),password:$('login-password').value});if(error)return showLogin('No se pudo iniciar sesión. Revisa tus credenciales.');await checkSession()}
  catch(err){showAuthError(err)}finally{button.disabled=false}
 });
-$('logout').addEventListener('click',()=>void window.TimelessSecurity.logout());$('save-whatsapp').addEventListener('click',saveWhatsapp);$('retry-load').addEventListener('click',()=>loadAll().catch(()=>{}));$('apply-stock').addEventListener('click',adjustStock);$('stock-operation').addEventListener('change',renderStockMovement);$('stock-quantity').addEventListener('input',renderStockMovement);$('new-product').addEventListener('click',()=>openEditor());$('close-editor').addEventListener('click',closeEditor);$('cancel-editor').addEventListener('click',closeEditor);$('product-form').addEventListener('submit',saveProduct);$('search').addEventListener('input',renderProducts);$('filter').addEventListener('change',renderProducts);$('discount-percent').addEventListener('input',syncDiscountFromPercent);$('sale-price').addEventListener('input',syncDiscountFromPrice);$('price').addEventListener('input',()=>{if($('discount-percent').value)syncDiscountFromPercent();else syncDiscountFromPrice()});
+$('logout').addEventListener('click',()=>void window.TimelessSecurity.logout());$('save-whatsapp').addEventListener('click',saveWhatsapp);$('retry-load').addEventListener('click',()=>loadAll().catch(()=>{}));$('apply-stock').addEventListener('click',adjustStock);$('stock').addEventListener('input',renderStockTarget);$('new-product').addEventListener('click',()=>openEditor());$('close-editor').addEventListener('click',closeEditor);$('cancel-editor').addEventListener('click',closeEditor);$('product-form').addEventListener('submit',saveProduct);$('search').addEventListener('input',renderProducts);$('filter').addEventListener('change',renderProducts);$('discount-percent').addEventListener('input',syncDiscountFromPercent);$('sale-price').addEventListener('input',syncDiscountFromPrice);$('price').addEventListener('input',()=>{if($('discount-percent').value)syncDiscountFromPercent();else syncDiscountFromPrice()});
 document.addEventListener('click',e=>{const edit=e.target.closest('[data-edit]');if(edit)return openEditor(products.find(p=>p.id===edit.dataset.edit));const tog=e.target.closest('[data-toggle]');if(tog)return toggleProduct(tog.dataset.toggle);const pri=e.target.closest('[data-primary]');if(pri)return setPrimary(pri.dataset.primary);const del=e.target.closest('[data-delete-image]');if(del)return deleteImage(del.dataset.deleteImage)});
 $('editor').addEventListener('click',e=>{if(e.target===$('editor'))closeEditor()});
 $('optimize-existing').addEventListener('click',optimizeExistingPhotos);
