@@ -42,7 +42,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   });
   for(let i=0;i<3;i++){
    const res=i===0?await page.goto(base+'/index.html'):await page.reload();
-   expect(res.status()).toBe(200);expect(res.headers()['x-timeless-qa']).toBe('QA-20261202-visual-09');
+   expect(res.status()).toBe(200);expect(res.headers()['x-timeless-qa']).toBe('QA-20261202-visual-10');
    await expect(page.locator('#grid')).toHaveAttribute('aria-busy','false');
    await expect(page.locator('#grid .card')).toHaveCount(1);
    await expect(page.locator('#categories [data-cat]')).toHaveCount(2);

@@ -44,3 +44,22 @@ test.describe('Catálogo y rechazo efectivo de concurrencia', () => {
   });
 });
 
+
+test('stock movement is explicit, blocks overdraw and refreshes actual quantity',async({page})=>{
+ const state=await installSupabaseMocks(page,{authenticated:true,aal:'aal2'});
+ await page.goto('/admin.html');await page.click('[data-edit="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]');
+ await expect(page.locator('#stock')).toHaveValue('5');
+ await expect(page.locator('#stock-quantity')).toHaveValue('');
+ await expect(page.locator('#apply-stock')).toBeDisabled();
+ await page.selectOption('#stock-operation','unavailable');
+ await page.fill('#stock-quantity','6');await expect(page.locator('#apply-stock')).toBeDisabled();
+ await page.fill('#stock-quantity','5');await expect(page.locator('#stock-delta')).toHaveText('−5');await expect(page.locator('#stock-after')).toHaveText('0');
+ await page.click('#apply-stock');await expect(page.locator('#stock')).toHaveValue('0');
+ await expect(page.locator('#stock-quantity')).toHaveValue('');
+ expect(state.inventoryMovements).toHaveLength(1);
+ expect(state.inventoryMovements[0].quantity_delta).toBe(-5);
+ await page.selectOption('#stock-operation','entry');await page.fill('#stock-quantity','5');
+ await expect(page.locator('#stock-after')).toHaveText('5');await page.click('#apply-stock');
+ await expect(page.locator('#stock')).toHaveValue('5');expect(state.inventoryMovements).toHaveLength(2);
+ await expect(page.locator('#apply-stock')).toBeDisabled();
+});

@@ -155,6 +155,18 @@
     });
   }
 
+  function calculateStockMovement(stock, operation, rawQuantity) {
+    const current = parseStrictInt(stock), quantity = parseStrictInt(rawQuantity);
+    if(!Number.isSafeInteger(current)||current<0)return {valid:false,message:'No se pudo determinar el stock actual.'};
+    if(!['entry','unavailable'].includes(operation))return {valid:false,message:'Selecciona una operación válida.'};
+    if(String(rawQuantity??'').trim()==='')return {valid:false,message:'Ingresa las unidades que deseas mover.'};
+    if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return {valid:false,message:'Ingresa una cantidad entera entre 1 y 10.000.'};
+    const delta=operation==='entry'?quantity:-quantity, result=current+delta;
+    if(result<0)return {valid:false,message:'No puedes descontar más unidades que las disponibles.'};
+    if(!Number.isSafeInteger(result))return {valid:false,message:'El stock resultante no es válido.'};
+    return {valid:true,current,quantity,delta,result};
+  }
+
   function computeCatalogStats(products) {
     const list = products || [];
     return {
@@ -229,6 +241,7 @@
     computePercentFromSale,
     filterProducts,
     computeCatalogStats,
+    calculateStockMovement,
     isValidUuid,
     storagePathFromUrl,
     safeSocialUrl,

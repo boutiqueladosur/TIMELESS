@@ -42,6 +42,7 @@ export async function installSupabaseMocks(page, options = {}) {
   const localSdkBody = resolveLocalSupabaseSdk();
 
   const state = {
+    inventoryMovements: [],
     authenticated: initialAuth,
     aal: initialAal,
     tokenSeq: 1,
@@ -228,6 +229,13 @@ export async function installSupabaseMocks(page, options = {}) {
       });
     }
 
+    if(pathName.endsWith('/rest/v1/inventory_movements')&&method==='POST'){
+      if(!state.authenticated||role!=='admin'||state.aal!=='aal2')return route.fulfill({status:403,json:{message:'Access denied'}});
+      const body=JSON.parse(req.postData()||'{}'),p=state.products.find(p=>p.id===body.product_id),delta=body.quantity_delta;
+      if(!p||!Number.isSafeInteger(delta)||!delta||p.stock+delta<0)return route.fulfill({status:400,json:{message:'Invalid stock'}});
+      p.stock+=delta;state.inventoryMovements.push(body);
+      return route.fulfill({status:201,body:''});
+    }
     if (pathName.includes('/rest/v1/products')) {
       if (method === 'GET') {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.products) });

@@ -35,3 +35,11 @@ describe('admin-catalog: descuentos, filtros y estadísticas', () => {
   });
 });
 
+
+ test('stock movement preview validates integer quantities and prevents negative stock',()=>{
+  assert.deepEqual(core.calculateStockMovement(5,'unavailable','5'),{valid:true,current:5,quantity:5,delta:-5,result:0});
+  assert.equal(core.calculateStockMovement(0,'entry','5').result,5);
+  for(const raw of ['', '0','-1','1.5','10001','1e3'])assert.equal(core.calculateStockMovement(5,'entry',raw).valid,false);
+  assert.equal(core.calculateStockMovement(5,'unavailable','6').valid,false);
+  assert.equal(core.calculateStockMovement(5,'unknown','1').valid,false);
+ });
