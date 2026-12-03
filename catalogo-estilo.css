@@ -488,3 +488,8 @@ body.modal-open #whatsapp-fab.fab,body.cart-open #whatsapp-fab.fab{display:none}
 #grid[data-qa-ssr="true"] .main-img:not([data-origin-src]):not([data-qa-image-ready]),
 #grid[data-qa-ssr="true"] .thumb img:not([data-origin-src]):not([data-qa-image-ready]),
 #grid[data-qa-ssr] .photo-unavailable{visibility:hidden}
+
+/* Editable text must wrap, including pasted words with no spaces. */
+.announcement,.nav-links a,.hero .hero-identity .premium-copy,.catalog-intro,.guide-heading,.guide-card,.story-inner>div,.story-subtitle{min-width:0;overflow-wrap:anywhere;word-break:normal;white-space:normal}
+.nav-links{min-width:0;flex-wrap:wrap;align-items:center;row-gap:6px}.nav-links a{max-width:100%}
+.hero .hero-identity .premium-copy h1,.hero .hero-identity .premium-copy p,.hero .hero-identity .premium-copy .eyebrow,.catalog-intro h2,.catalog-intro p,.catalog-intro .eyebrow,.guide-heading h2,.guide-heading .eyebrow,.guide-card h3,.guide-card p,.story h3,.story p,.story .eyebrow{overflow-wrap:anywhere;word-break:normal;white-space:normal;max-inline-size:100%}

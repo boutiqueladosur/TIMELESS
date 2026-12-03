@@ -8,32 +8,32 @@
   }
 
   const fields = [
-    ['announcement', 'Aviso superior', '.announcement'],
-    ['nav_collection', 'Menú colección', '.nav-links a:first-child'],
-    ['nav_story', 'Menú nuestra esencia', '.nav-links a:last-child'],
-    ['hero_label', 'Etiqueta de portada', '.hero-identity .eyebrow'],
-    ['hero_title', 'Eslogan comercial', '#hero-commercial-slogan'],
-    ['hero_text', 'Texto de portada', '#hero-commercial-text'],
-    ['benefit_title', 'Título atención', '.benefit strong'],
-    ['benefit_text', 'Texto atención', '.benefit span'],
-    ['benefit_two_title', 'Título despacho', '.premium-benefits .benefit:nth-child(2) strong'],
-    ['benefit_two_text', 'Texto despacho', '.premium-benefits .benefit:nth-child(2) span'],
-    ['benefit_three_title', 'Título estilo y elegancia', '.premium-benefits .benefit:nth-child(3) strong'],
-    ['benefit_three_text', 'Texto estilo y elegancia', '.premium-benefits .benefit:nth-child(3) span'],
-    ['catalog_label', 'Etiqueta catálogo', '.catalog-intro .eyebrow'],
-    ['catalog_title', 'Título catálogo', '#catalog-title'],
-    ['catalog_subtitle', 'Subtítulo catálogo', '#catalog-premium-subtitle'],
-    ['guide_label', 'Etiqueta cómo comprar', '.guide-heading .eyebrow'],
-    ['guide_title', 'Título cómo comprar', '#guide-title'],
-    ['guide_one_title', 'Paso 1 título', '.guide-card:nth-child(1) h3'],
-    ['guide_one_text', 'Paso 1 texto', '.guide-card:nth-child(1) p'],
-    ['guide_two_title', 'Paso 2 título', '.guide-card:nth-child(2) h3'],
-    ['guide_two_text', 'Paso 2 texto', '.guide-card:nth-child(2) p'],
-    ['guide_three_title', 'Paso 3 título', '.guide-card:nth-child(3) h3'],
-    ['story_label', 'Etiqueta nuestra esencia', '.story-inner>div:nth-child(2) .eyebrow'],
-    ['story_title', 'Título nuestra esencia', '#story-title'],
-    ['story_text', 'Descripción de la marca', '.story-inner>div:nth-child(2)>p'],
-    ['story_subtitle', 'Subtítulo de marca', '.story-subtitle']
+    ['announcement', 'Aviso superior', '.announcement', 100],
+    ['nav_collection', 'Menú colección', '.nav-links a:first-child', 20],
+    ['nav_story', 'Menú nuestra esencia', '.nav-links a:last-child', 20],
+    ['hero_label', 'Etiqueta de portada', '.hero-identity .eyebrow', 60],
+    ['hero_title', 'Eslogan comercial', '#hero-commercial-slogan', 80],
+    ['hero_text', 'Texto de portada', '#hero-commercial-text', 180],
+    ['benefit_title', 'Título atención', '.benefit strong', 45],
+    ['benefit_text', 'Texto atención', '.benefit span', 180],
+    ['benefit_two_title', 'Título despacho', '.premium-benefits .benefit:nth-child(2) strong', 45],
+    ['benefit_two_text', 'Texto despacho', '.premium-benefits .benefit:nth-child(2) span', 180],
+    ['benefit_three_title', 'Título estilo y elegancia', '.premium-benefits .benefit:nth-child(3) strong', 45],
+    ['benefit_three_text', 'Texto estilo y elegancia', '.premium-benefits .benefit:nth-child(3) span', 180],
+    ['catalog_label', 'Etiqueta catálogo', '.catalog-intro .eyebrow', 45],
+    ['catalog_title', 'Título catálogo', '#catalog-title', 65],
+    ['catalog_subtitle', 'Subtítulo catálogo', '#catalog-premium-subtitle', 180],
+    ['guide_label', 'Etiqueta cómo comprar', '.guide-heading .eyebrow', 45],
+    ['guide_title', 'Título cómo comprar', '#guide-title', 65],
+    ['guide_one_title', 'Paso 1 título', '.guide-card:nth-child(1) h3', 45],
+    ['guide_one_text', 'Paso 1 texto', '.guide-card:nth-child(1) p', 180],
+    ['guide_two_title', 'Paso 2 título', '.guide-card:nth-child(2) h3', 45],
+    ['guide_two_text', 'Paso 2 texto', '.guide-card:nth-child(2) p', 180],
+    ['guide_three_title', 'Paso 3 título', '.guide-card:nth-child(3) h3', 45],
+    ['story_label', 'Etiqueta nuestra esencia', '.story-inner>div:nth-child(2) .eyebrow', 45],
+    ['story_title', 'Título nuestra esencia', '#story-title', 65],
+    ['story_text', 'Descripción de la marca', '.story-inner>div:nth-child(2)>p', 600],
+    ['story_subtitle', 'Subtítulo de marca', '.story-subtitle', 80]
   ];
 
   const admin = document.getElementById('site-edit');
@@ -185,8 +185,21 @@
   let ready = false;
   let previewData = null;
 
+  function updateCounter(key, limit) {
+    const input=$(`site-${key}`), counter=$(`site-counter-${key}`);
+    const length=input.value.length, invalid=length>limit;
+    counter.textContent=length+' / '+limit+' caracteres'+(invalid?' · reduce el texto antes de guardar':'');
+    counter.dataset.over=String(invalid);
+    input.setAttribute('aria-invalid',String(invalid));
+  }
+  function validateTexts(content) {
+    for (const [key,label,,limit] of fields) {
+      if(!Object.hasOwn(content,key))continue;
+      if(typeof content[key]!=='string'||content[key].length>limit)throw new Error(label+': máximo '+limit+' caracteres. Reduce el texto antes de publicar.');
+    }
+  }
   const box = $('site-fields');
-  for (const [key, label] of fields) {
+  for (const [key, label,,limit] of fields) {
     const wrap = document.createElement('div');
     wrap.className = 'field';
     const lab = document.createElement('label');
@@ -194,9 +207,14 @@
     lab.htmlFor = `site-${key}`;
     const input = document.createElement('textarea');
     input.id = `site-${key}`;
-    input.rows = 2;
-    input.maxLength = 3000;
-    wrap.append(lab, input);
+    input.rows = limit<=65?2:limit<=180?3:5;
+    input.maxLength = limit;
+    const counter=document.createElement('span');
+    counter.id=`site-counter-${key}`;
+    counter.className='site-counter small muted';
+    input.setAttribute('aria-describedby',counter.id);
+    input.addEventListener('input',()=>updateCounter(key,limit));
+    wrap.append(lab, input, counter);
     box.append(wrap);
   }
 
@@ -204,8 +222,9 @@
     $('site-hero-color').value = /^#[0-9a-f]{6}$/i.test(draft.hero_color || '') ? draft.hero_color : '#211912';
     $('site-hero-size').value = String(core.clampHeroSize(draft.hero_size));
 
-    for (const [key] of fields) {
+    for (const [key,,,limit] of fields) {
       $(`site-${key}`).value = draft[key] ?? base[key] ?? '';
+      updateCounter(key,limit);
     }
     for (const key of ['instagram', 'facebook']) {
       $(`site-${key}`).value = draft[key] ?? defaults[key];
@@ -261,9 +280,10 @@
     next.hero_size = core.clampHeroSize($('site-hero-size').value);
 
     for (const [key] of fields) {
-      next[key] = $(`site-${key}`).value.trim().slice(0, 3000);
+      next[key] = $(`site-${key}`).value.trim();
     }
 
+    validateTexts(next);
     for (const key of ['instagram', 'facebook']) {
       const v = $(`site-${key}`).value.trim();
       if (!core.safeSocialUrl(v, key)) {
@@ -354,6 +374,7 @@
       throw new Error('No hay contenido válido para guardar.');
     }
 
+    validateTexts(next);
     await window.TimelessSecurity.requireAal2('Confirma el segundo factor.');
 
     if (JSON.stringify(next).length > MAX_PAYLOAD_LENGTH) {
