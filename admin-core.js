@@ -67,6 +67,13 @@
 
   const locks = createLockManager();
 
+  // A shared timestamp is authoritative; a background timer is only a wake-up.
+  function idleRemaining(last, now, limit) {
+    const n = Number(last);
+    return Number.isFinite(n) && n > 0 && n <= now
+      ? Math.max(0, limit - (now - n)) : 0;
+  }
+
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -230,6 +237,7 @@
     STORAGE_OBJECT_RE,
     getSupabaseClient,
     createLockManager,
+    idleRemaining,
     locks,
     esc,
     money,
