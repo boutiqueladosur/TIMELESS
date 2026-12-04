@@ -1,4 +1,5 @@
 (()=>{'use strict';
+if(!['timelesstco.cl','www.timelesstco.cl'].includes(window.location.hostname))return;
 const origin='https://nfphzvcwxyfkbucwwlcx.supabase.co';
 const key='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const tables=new Set(['products','store_settings','site_content']);

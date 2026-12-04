@@ -4,17 +4,18 @@
 const SUPABASE_URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const BUCKET='product-images';
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const core=window.TimelessCore;if(!core)return;
+let db;try{db=core.getSupabaseClient()}catch(e){console.error(e);return}
 const $=id=>document.getElementById(id);
 let products=[],categories=[],editing=null,toastTimer,saving=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const money=v=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(v)||0);
 const slugify=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100);
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2400)}
-function syncDiscountFromPercent(){const normal=Number($('price').value),pct=Number($('discount-percent').value);if(!$('discount-percent').value){$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!Number.isFinite(normal)||normal<=0){$('discount-help').textContent='Ingresa primero el precio normal.';return}if(!Number.isFinite(pct)||pct<0||pct>100){$('discount-help').textContent='El descuento debe estar entre 0% y 100%.';return}const sale=Math.round(normal*(1-pct/100));$('sale-price').value=sale;$('discount-help').textContent=`Precio oferta: ${money(sale)} · Ahorras ${money(normal-sale)}`}
-function syncDiscountFromPrice(){const normal=Number($('price').value),raw=$('sale-price').value,sale=Number(raw);if(!raw||!Number.isFinite(normal)||normal<=0||!Number.isFinite(sale)||sale<0||sale>normal){if(!raw)$('discount-percent').value='';return}const pct=Math.round((1-sale/normal)*100);$('discount-percent').value=pct;$('discount-help').textContent=pct>0?`Descuento aplicado: ${pct}% · Ahorras ${money(normal-sale)}`:'Sin descuento aplicado.'}
+function syncDiscountFromPercent(){const r=core.computeSaleFromPercent($('price').value,$('discount-percent').value);if(r.empty){$('sale-price').value='';$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!r.valid){$('discount-help').textContent=r.message;return}$('sale-price').value=r.salePrice;$('discount-help').textContent=`Precio oferta: ${money(r.salePrice)} · Ahorras ${money(r.savings)}`}
+function syncDiscountFromPrice(){const r=core.computePercentFromSale($('price').value,$('sale-price').value);if(r.empty){$('discount-percent').value='';$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!r.valid){$('discount-help').textContent=r.message;return}$('discount-percent').value=r.discountPercent;$('discount-help').textContent=r.discountPercent>0?`Descuento aplicado: ${r.discountPercent}% · Ahorras ${money(r.savings)}`:'Sin descuento aplicado.'}
 function adminRole(user){return user?.app_metadata?.role==='admin'}
-async function requireMfa(){const {data,error}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(error)throw error;if(data?.currentLevel!=='aal2')throw new Error('Confirma el segundo factor de seguridad antes de modificar productos.')}
+async function requireMfa(){const {data:userData,error:userError}=await db.auth.getUser();if(userError||userData?.user?.app_metadata?.role!=='admin')throw Error('Acceso no autorizado.');const {data,error}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(error)throw error;if(data?.currentLevel!=='aal2')throw new Error('Confirma el segundo factor de seguridad antes de modificar productos.')}
 function setAuthView(state){
  $('auth-loading')?.classList.toggle('hidden',state!=='checking');
  $('login-view').classList.toggle('hidden',state!=='login');
@@ -63,7 +64,7 @@ async function loadAll(){
  }catch(error){console.error('Cargar panel',error);$('admin-retry').classList.remove('hidden');toast('Error al cargar datos. Presiona Reintentar.');throw error}
 }
 function renderCategories(){$('category').innerHTML='<option value="">Sin categoría</option>'+categories.filter(c=>c.is_active).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
-function filtered(){const q=$('search').value.toLowerCase().trim(),f=$('filter').value;return products.filter(p=>{const text=`${p.name} ${p.sku}`.toLowerCase();const low=(p.stock??0)<=(p.low_stock_threshold??3);return(!q||text.includes(q))&&(f==='all'||(f==='active'&&p.is_active)||(f==='inactive'&&!p.is_active)||(f==='low'&&low))})}
+function filtered(){return core.filterProducts(products,$('search').value,$('filter').value)}
 function primaryImage(p){const imgs=[...(p.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));return imgs[0]?.image_url||'assets/logo-timeless-dorado-2026.svg'}
 function renderProducts(){const list=filtered();$('stat-products').textContent=products.length;$('stat-active').textContent=products.filter(p=>p.is_active).length;$('stat-stock').textContent=products.reduce((s,p)=>s+(Number(p.stock)||0),0);$('stat-low').textContent=products.filter(p=>(p.stock??0)<=(p.low_stock_threshold??3)).length;$('products').innerHTML=list.length?list.map(p=>`<article class="row"><img class="thumb" src="${esc(primaryImage(p))}" alt=""><div><strong>${esc(p.name)}</strong><div class="muted small">${esc(p.sku)}</div></div><div>${money(p.sale_price_clp??p.price_clp)}${p.sale_price_clp?`<div class="muted small"><s>${money(p.price_clp)}</s></div>`:''}</div><div>Stock: <strong>${Number(p.stock)||0}</strong></div><div><span class="pill ${p.is_active?'ok':'off'}">${p.is_active?'Activo':'Inactivo'}</span></div><div class="actions"><button class="icon" data-edit="${esc(p.id)}">Editar</button><button class="icon" data-toggle="${esc(p.id)}">${p.is_active?'Ocultar':'Activar'}</button></div></article>`).join(''):'<div class="empty">No hay productos que coincidan.</div>'}
 const photoInputs=Array.from({length:4},(_,i)=>$('photo-'+(i+1)));
@@ -73,15 +74,7 @@ photoInputs.forEach((input,i)=>{input.addEventListener('change',()=>{try{validat
 function openEditor(p=null){photoInputs.forEach(input=>input.value='');editing=p;$('editor-title').textContent=p?'Editar producto':'Nuevo producto';$('product-id').value=p?.id||'';$('name').value=p?.name||'';$('sku').value=p?.sku||'';$('category').value=p?.category_id||'';$('stock').value=p?.stock??0;$('price').value=p?.price_clp??'';$('sale-price').value=p?.sale_price_clp??'';$('discount-percent').value=(p?.sale_price_clp!=null&&Number(p.price_clp)>0)?Math.round((1-Number(p.sale_price_clp)/Number(p.price_clp))*100):'';$('material').value=p?.material||'';$('color').value=p?.color||'';$('dimensions').value=p?.dimensions||'';$('compartments').value=p?.compartments||'';$('description').value=p?.description||'';$('is-active').checked=p?.is_active??true;$('is-featured').checked=p?.is_featured??false;$('low-threshold').value=p?.low_stock_threshold??3;$('discount-help').textContent=$('discount-percent').value?`Descuento aplicado: ${$('discount-percent').value}%`:'Opcional · se calcula automáticamente.';renderImages(p);renderPendingImages();$('stock-adjustment').classList.toggle('hidden',!p);$('editor').classList.remove('hidden')}
 function closeEditor(){$('editor').classList.add('hidden');editing=null}
 function renderImages(p){const imgs=[...(p?.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));$('existing-images').innerHTML=imgs.map(img=>`<div class="img-card"><img src="${esc(img.image_url)}" alt=""><div class="img-actions">${img.is_primary?'<span class="pill ok">Principal</span>':`<button type="button" class="btn secondary small" data-primary="${esc(img.id)}">Hacer principal</button>`}<button type="button" class="btn danger small" data-delete-image="${esc(img.id)}">Eliminar imagen</button></div></div>`).join('')}
-function storagePathFromUrl(url){
- try{
-  const parsed=new URL(url);const origin=new URL(SUPABASE_URL);
-  const prefix='/storage/v1/object/public/'+BUCKET+'/';
-  if(parsed.origin!==origin.origin||!parsed.pathname.startsWith(prefix))return null;
-  const path=decodeURIComponent(parsed.pathname.slice(prefix.length));
-  return /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|avif)$/i.test(path)?path:null;
- }catch{return null}
-}
+function storagePathFromUrl(url){return core.storagePathFromUrl(url,SUPABASE_URL,BUCKET)}
 
 function validateImageFiles(files){
  for(const file of files){
