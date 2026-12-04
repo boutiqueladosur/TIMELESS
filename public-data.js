@@ -1,6 +1,6 @@
 (()=>{'use strict';
-const origin='https://nfphzvcwxyfkbucwwlcx.supabase.co';
-const key='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
+const config=window.TIMELESS_CONFIG;if(!config||config.environment!=='staging')return;
+const origin=config.supabaseUrl;const key=config.supabaseKey;
 const tables=new Set(['products','store_settings','site_content']);
 function from(table){
  if(!tables.has(table))throw new Error('Public table not allowed');

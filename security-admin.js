@@ -1,10 +1,10 @@
 (()=>{
 'use strict';
-const URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
-const KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
+const config=window.TIMELESS_CONFIG;if(!config||config.environment!=='staging')return;
+
 const IDLE_MS=30*60*1000;
-const ACTIVITY_KEY='timeless_admin_last_activity';
-const db=window.supabase.createClient(URL,KEY,{auth:{persistSession:true}});
+const ACTIVITY_KEY='timeless_staging_admin_last_activity';
+const db=window.TIMELESS_ADMIN_CLIENT?.getClient();if(!db)return;
 const $=id=>document.getElementById(id);
 let factorId=null,checking=false,idleTimer=null,loggingOut=false;
 function styles(){if($('security-gate-styles'))return;const s=document.createElement('style');s.id='security-gate-styles';s.textContent=`

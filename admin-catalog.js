@@ -1,10 +1,9 @@
 
 (()=>{
 'use strict';
-const SUPABASE_URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
-const BUCKET='product-images';
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const config=window.TIMELESS_CONFIG;if(!config||config.environment!=='staging')return;
+const SUPABASE_URL=config.supabaseUrl;const BUCKET=config.storageBucket;
+const db=window.TIMELESS_ADMIN_CLIENT?.getClient();if(!db)return;
 const $=id=>document.getElementById(id);
 let products=[],categories=[],editing=null,toastTimer,saving=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
@@ -14,7 +13,7 @@ function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');
 function syncDiscountFromPercent(){const normal=Number($('price').value),pct=Number($('discount-percent').value);if(!$('discount-percent').value){$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!Number.isFinite(normal)||normal<=0){$('discount-help').textContent='Ingresa primero el precio normal.';return}if(!Number.isFinite(pct)||pct<0||pct>100){$('discount-help').textContent='El descuento debe estar entre 0% y 100%.';return}const sale=Math.round(normal*(1-pct/100));$('sale-price').value=sale;$('discount-help').textContent=`Precio oferta: ${money(sale)} · Ahorras ${money(normal-sale)}`}
 function syncDiscountFromPrice(){const normal=Number($('price').value),raw=$('sale-price').value,sale=Number(raw);if(!raw||!Number.isFinite(normal)||normal<=0||!Number.isFinite(sale)||sale<0||sale>normal){if(!raw)$('discount-percent').value='';return}const pct=Math.round((1-sale/normal)*100);$('discount-percent').value=pct;$('discount-help').textContent=pct>0?`Descuento aplicado: ${pct}% · Ahorras ${money(normal-sale)}`:'Sin descuento aplicado.'}
 function adminRole(user){return user?.app_metadata?.role==='admin'}
-async function requireMfa(){const {data,error}=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(error)throw error;if(data?.currentLevel!=='aal2')throw new Error('Confirma el segundo factor de seguridad antes de modificar productos.')}
+async function requireMfa(){if(!(await window.TIMELESS_ADMIN_CLIENT.requireVerifiedAdminSession()).ok)throw Error('Sesión administrativa o MFA no verificado.');}
 function setAuthView(state){
  $('auth-loading')?.classList.toggle('hidden',state!=='checking');
  $('login-view').classList.toggle('hidden',state!=='login');

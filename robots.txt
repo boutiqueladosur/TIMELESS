@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://www.timelesstco.cl/sitemap.xml
+# All pages use noindex,nofollow. Restrict hosting access before publication.
