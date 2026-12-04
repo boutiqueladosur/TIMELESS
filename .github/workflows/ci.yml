@@ -16,7 +16,7 @@ jobs:
           set -e
           for f in *.js *.mjs; do [ -f "$f" ] && node --check "$f"; done
       - name: Catalog regression tests
-        run: node --test tests/*.test.cjs
+        run: node --test tests/*.test.cjs tests/*.test.mjs
       - name: Validate required files
         run: |
           test -f index.html

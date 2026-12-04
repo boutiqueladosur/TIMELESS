@@ -2,7 +2,8 @@
 'use strict';
 const db=window.timelessPublicDB;
 const $=id=>document.getElementById(id);
-const money=v=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(v)||0);
+const moneyFormatter=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0});
+const money=v=>moneyFormatter.format(Number(v)||0);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const norm=s=>String(s??'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 let products=[],selected='todos',whatsapp='56935707722',loadingError=false,modalProduct=null,modalImages=[],modalIndex=0,initialDeepLinkHandled=false,catalogLoading=true;
@@ -121,6 +122,27 @@ function decodeProductPhoto(url,alt,width=700,height=875,priority='auto'){
 }
 // Prepare the primary image and its thumbnails off-screen. Commit the whole
 // gallery once, so a card cannot flash through partially loaded image states.
+// Prepare only galleries approaching the viewport; keep the atomic swap.
+const queuedGalleries=new WeakMap();
+const galleryObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(!entry.isIntersecting)continue;
+    const card=entry.target,fresh=queuedGalleries.get(card);
+    galleryObserver.unobserve(card);
+    queuedGalleries.delete(card);
+    if(card.isConnected&&fresh)mountInitialGallery(card,fresh);
+  }
+},{rootMargin:'320px 0px',threshold:0}):null;
+function queueInitialGallery(card,fresh){
+  if(!galleryObserver){mountInitialGallery(card,fresh);return}
+  queuedGalleries.set(card,fresh);
+  // Observing a detached card is safe; the callback runs after reconciliation.
+  galleryObserver.observe(card);
+}
+function cancelQueuedGallery(card){
+  galleryObserver?.unobserve(card);
+  queuedGalleries.delete(card);
+}
 function mountInitialGallery(card,fresh){
   const source=fresh.querySelector('.main-img');
   const buttons=[...fresh.querySelectorAll('.thumb')];
@@ -197,11 +219,11 @@ function reconcileGrid(markup){
       card.querySelector('.media').prepend(slot);
       card.querySelector('.thumbs')?.replaceChildren();
       card.setAttribute('data-static-card','');
-      mountInitialGallery(card,fresh);
+      queueInitialGallery(card,fresh);
       return card;
     }
     if(card.hasAttribute('data-static-card')){
-      mountInitialGallery(card,fresh);
+      queueInitialGallery(card,fresh);
     }else{
     const source=fresh.querySelector('.main-img');
     const newThumbs=[...fresh.querySelectorAll('.thumb')];
@@ -263,7 +285,7 @@ function reconcileGrid(markup){
     return card;
   });
   const retained=new Set(desired);
-  for(const old of before)if(!retained.has(old))old.remove();
+  for(const old of before)if(!retained.has(old)){cancelQueuedGallery(old);old.remove()}
   desired.forEach((node,i)=>{if(grid.children[i]!==node)grid.insertBefore(node,grid.children[i]||null)});
 }
 let lastModalFocus=null;

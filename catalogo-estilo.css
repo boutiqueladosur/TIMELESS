@@ -1,3 +1,5 @@
+@font-face{font-family:'Cormorant Garamond';src:url('/assets/fonts/cormorant-garamond-latin-wght.woff2') format('woff2');font-style:normal;font-weight:300 700;font-display:swap}
+@font-face{font-family:Montserrat;src:url('/assets/fonts/montserrat-latin-wght.woff2') format('woff2');font-style:normal;font-weight:100 900;font-display:swap}
 
 :root{--ink:#201c19;--muted:#776f67;--cream:#fbf9f5;--sand:#f3eee6;--gold:#aa855c;--gold-ink:#86643f;--line:#e7e1d8;--paper:#fff;--black:#181614;--serif:"Cormorant Garamond",Georgia,serif;--sans:Montserrat,Arial,sans-serif}
 *{box-sizing:border-box}
