@@ -43,7 +43,7 @@ function showImage(index){
  if(!modalImages.length)return;
  modalIndex=(index+modalImages.length)%modalImages.length;
  const photo=$('modal-photo');
- photo.src=variant(modalProduct,modalImages[modalIndex],'detail');photo.alt=photoAlt(modalProduct,modalImages[modalIndex],modalIndex);
+ const url=variant(modalProduct,modalImages[modalIndex],'detail');if(absoluteImage(photo.getAttribute('src'))!==absoluteImage(url))photo.src=url;photo.alt=photoAlt(modalProduct,modalImages[modalIndex],modalIndex);
  $('modal-count').textContent=modalImages.length>1?'Fotografía '+(modalIndex+1)+' de '+modalImages.length:'';
  $('modal-thumbs').querySelectorAll('[data-modal-index]').forEach(b=>b.classList.toggle('active',Number(b.dataset.modalIndex)===modalIndex));
 }
@@ -120,9 +120,8 @@ function decodeProductPhoto(url,alt,width=700,height=875,priority='auto'){
     if(picture.complete&&picture.naturalWidth)picture.onload();
   });
 }
-// Prepare the primary image and its thumbnails off-screen. Commit the whole
-// gallery once, so a card cannot flash through partially loaded image states.
-// Prepare only galleries approaching the viewport; keep the atomic swap.
+// Decode the principal image independently. Thumbnails never delay its first paint.
+// Prioritize initial cards, and defer offscreen galleries until near the viewport.
 const queuedGalleries=new WeakMap();
 const galleryObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
@@ -134,7 +133,7 @@ const galleryObserver=typeof IntersectionObserver==='function'?new IntersectionO
   }
 },{rootMargin:'320px 0px',threshold:0}):null;
 function queueInitialGallery(card,fresh){
-  if(!galleryObserver){mountInitialGallery(card,fresh);return}
+  if(!galleryObserver||fresh.querySelector('.main-img')?.getAttribute('fetchpriority')==='high'){cancelQueuedGallery(card);mountInitialGallery(card,fresh);return}
   queuedGalleries.set(card,fresh);
   // Observing a detached card is safe; the callback runs after reconciliation.
   galleryObserver.observe(card);
@@ -154,7 +153,20 @@ function mountInitialGallery(card,fresh){
   card.galleryPending=true;
   const token=(card.photoToken||0)+1;
   card.photoToken=token;
-  const primary=decodeProductPhoto(mainUrl,source.alt,700,875,source.getAttribute('fetchpriority')||'auto').catch(()=>null);
+  const current=card.querySelector('.media img.main-img');
+  const visibleUrl=current?.getAttribute('src');
+  const allowed=[mainUrl,...buttons.map(b=>b.dataset.image)].map(absoluteImage);
+  const keepCurrent=current&&allowed.includes(absoluteImage(visibleUrl));
+  const target=keepCurrent?visibleUrl:mainUrl;
+  const primary=(keepCurrent?Promise.resolve(current):decodeProductPhoto(target,source.alt,700,875,source.getAttribute('fetchpriority')||'auto').catch(()=>null)).then(picture=>{
+    if(!card.isConnected||card.photoToken!==token)return;
+    if(picture&&picture!==current){
+      const media=card.querySelector('.media');
+      const old=media.querySelector('.main-img');
+      if(old)old.replaceWith(picture);else media.prepend(picture);
+      media.querySelector('.photo-placeholder')?.remove();
+    }
+  });
   const minis=buttons.map(async button=>{
     const copy=document.importNode(button,false);
     const img=button.querySelector('img');
@@ -162,11 +174,14 @@ function mountInitialGallery(card,fresh){
     catch{copy.disabled=true;copy.setAttribute('aria-label','Fotografía no disponible')}
     return copy;
   });
-  void Promise.all([primary,Promise.all(minis)]).then(([picture,thumbs])=>{
+  void Promise.all([primary,Promise.all(minis)]).then(([,thumbs])=>{
     if(!card.isConnected||card.photoToken!==token)return;
-    const media=card.querySelector('.media'),wrap=card.querySelector('.thumbs');
-    if(picture){media.querySelector('.main-img')?.remove();media.prepend(picture);media.querySelector('.photo-placeholder')?.remove()}
-    if(wrap){wrap.replaceChildren(...thumbs);if(thumbs.length)wrap.removeAttribute('aria-hidden');else wrap.setAttribute('aria-hidden','true')}
+    const wrap=card.querySelector('.thumbs');
+    const visible=card.querySelector('.media img.main-img')?.getAttribute('src');
+    if(wrap){
+      for(const b of thumbs)b.classList.toggle('active',absoluteImage(b.dataset.image)===absoluteImage(visible));
+      wrap.replaceChildren(...thumbs);if(thumbs.length)wrap.removeAttribute('aria-hidden');else wrap.setAttribute('aria-hidden','true');
+    }
     card.galleryPending=false;
     card.removeAttribute('data-static-card');
     card.setAttribute('data-gallery-ready','true');
@@ -234,13 +249,8 @@ function reconcileGrid(markup){
         absoluteImage(newThumbs[i].querySelector('img')?.getAttribute('src'))
     );
     if(!sameGallery){
-      const wrap=card.querySelector('.thumbs'),replacement=fresh.querySelector('.thumbs');
-      if(wrap&&replacement){
-        wrap.replaceChildren(...replacement.childNodes);
-        if(replacement.getAttribute('aria-hidden'))wrap.setAttribute('aria-hidden','true');
-        else wrap.removeAttribute('aria-hidden');
-      }
-    }
+      mountInitialGallery(card,fresh);
+    }else{
     const allowed=[...card.querySelectorAll('.thumb')].map(b=>absoluteImage(b.dataset.image));
     const previous=card.querySelector('.media img.main-img');
     // Keep a manually selected photo while it is still part of the current gallery.
@@ -261,6 +271,7 @@ function reconcileGrid(markup){
       if(button.dataset.alt!==counterpart.dataset.alt)button.dataset.alt=counterpart.dataset.alt;
       if(button.getAttribute('aria-label')!==counterpart.getAttribute('aria-label'))button.setAttribute('aria-label',counterpart.getAttribute('aria-label')||'');
     });
+    }
     }
     for(const selector of ['.stock-label','.feature-label','.discount']){
       const old=card.querySelector(selector),newNode=fresh.querySelector(selector);
@@ -300,8 +311,6 @@ function openDetail(id,updateUrl=true){
  const layer=$('product-modal');
  $('modal-title').textContent=p.name||'Modelo Timeless TCO';
  $('modal-category').textContent=category(p);
- $('modal-photo').src=variant(p,pics[0],'detail');
- $('modal-photo').alt=p.name||'Fotografía del producto';
  $('modal-prev').hidden=pics.length<2;$('modal-next').hidden=pics.length<2;
  $('modal-description').textContent=p.description||'Consulta por más información sobre este producto.';
  $('modal-price').textContent='';

@@ -2,7 +2,6 @@
 const seoPath=p=>PRODUCT_SLUGS[p.id]?'/producto/'+PRODUCT_SLUGS[p.id]+'/':'/?producto='+encodeURIComponent(p.id);
 const db=window.timelessPublicDB;if(!db)return;const $=id=>document.getElementById(id),money=n=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'}).format(n),price=p=>p.sale_price_clp??p.price_clp,path=seoPath,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),photos=p=>[...(p.product_images||[])].sort((a,b)=>Number(b.is_primary)-Number(a.is_primary)||a.sort_order-b.sort_order),safe=u=>{try{const x=new URL(u);return x.origin==='https://nfphzvcwxyfkbucwwlcx.supabase.co'&&x.pathname.startsWith('/storage/v1/object/public/product-images/')?x.href:''}catch{return''}},kind=document.body.dataset.kind,key=document.body.dataset.key;
 function setText(el,value){const next=String(value??'');if(el&&el.textContent!==next)el.textContent=next}
-function imageReady(url){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>{if(typeof img.decode==='function')img.decode().then(resolve,reject);else resolve()};img.onerror=reject;img.src=url})}
 async function patchImage(img,url,alt){
   if(!img||!url)return;
   if(img.getAttribute('src')===url&&!img.classList.contains('seo-pending')){

@@ -2,15 +2,14 @@
 (()=>{
 'use strict';
 const SUPABASE_URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const BUCKET='product-images';
 const core=window.TimelessCore;if(!core)return;
 let db;try{db=core.getSupabaseClient()}catch(e){console.error(e);return}
 const $=id=>document.getElementById(id);
 let products=[],categories=[],editing=null,toastTimer,saving=false;
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
-const money=v=>new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0}).format(Number(v)||0);
-const slugify=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100);
+const esc=core.esc;
+const money=core.money;
+const slugify=core.slugify;
 function runMutation(name,fn){return core.locks.run(name,fn).catch(err=>{console.warn('Operación administrativa',err);toast(err.message||'No se pudo completar la operación.')})}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2400)}
 function syncDiscountFromPercent(){const r=core.computeSaleFromPercent($('price').value,$('discount-percent').value);if(r.empty){$('sale-price').value='';$('discount-help').textContent='Opcional · se calcula automáticamente.';return}if(!r.valid){$('discount-help').textContent=r.message;return}$('sale-price').value=r.salePrice;$('discount-help').textContent=`Precio oferta: ${money(r.salePrice)} · Ahorras ${money(r.savings)}`}
@@ -72,7 +71,7 @@ async function loadAll(){
 function renderCategories(){$('category').innerHTML='<option value="">Sin categoría</option>'+categories.filter(c=>c.is_active).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
 function filtered(){return core.filterProducts(products,$('search').value,$('filter').value)}
 function primaryImage(p){const imgs=[...(p.product_images||[])].sort((a,b)=>(Number(b.is_primary)-Number(a.is_primary))||((a.sort_order||0)-(b.sort_order||0)));return imgs[0]?.image_url||'assets/logo-timeless-dorado-2026.svg'}
-function renderProducts(){const list=filtered();$('stat-products').textContent=products.length;$('stat-active').textContent=products.filter(p=>p.is_active).length;$('stat-stock').textContent=products.reduce((s,p)=>s+(Number(p.stock)||0),0);$('stat-low').textContent=products.filter(p=>(p.stock??0)<=(p.low_stock_threshold??3)).length;$('products').innerHTML=list.length?list.map(p=>`<article class="row"><img class="thumb" src="${esc(primaryImage(p))}" alt=""><div><strong>${esc(p.name)}</strong><div class="muted small">${esc(p.sku)}</div></div><div>${money(p.sale_price_clp??p.price_clp)}${p.sale_price_clp?`<div class="muted small"><s>${money(p.price_clp)}</s></div>`:''}</div><div>Stock: <strong>${Number(p.stock)||0}</strong></div><div><span class="pill ${p.is_active?'ok':'off'}">${p.is_active?'Activo':'Inactivo'}</span></div><div class="actions"><button class="icon" data-edit="${esc(p.id)}">Editar</button><button class="icon" data-toggle="${esc(p.id)}">${p.is_active?'Ocultar':'Activar'}</button></div></article>`).join(''):'<div class="empty">No hay productos que coincidan.</div>'}
+function renderProducts(){const list=filtered();const stats=core.computeCatalogStats(products);$('stat-products').textContent=stats.total;$('stat-active').textContent=stats.active;$('stat-stock').textContent=stats.stock;$('stat-low').textContent=stats.low;$('products').innerHTML=list.length?list.map(p=>`<article class="row"><img class="thumb" src="${esc(primaryImage(p))}" alt=""><div><strong>${esc(p.name)}</strong><div class="muted small">${esc(p.sku)}</div></div><div>${money(p.sale_price_clp??p.price_clp)}${p.sale_price_clp?`<div class="muted small"><s>${money(p.price_clp)}</s></div>`:''}</div><div>Stock: <strong>${Number(p.stock)||0}</strong></div><div><span class="pill ${p.is_active?'ok':'off'}">${p.is_active?'Activo':'Inactivo'}</span></div><div class="actions"><button class="icon" data-edit="${esc(p.id)}">Editar</button><button class="icon" data-toggle="${esc(p.id)}">${p.is_active?'Ocultar':'Activar'}</button></div></article>`).join(''):'<div class="empty">No hay productos que coincidan.</div>'}
 const photoInputs=Array.from({length:4},(_,i)=>$('photo-'+(i+1)));
 function pendingFiles(){return photoInputs.flatMap(input=>Array.from(input.files||[]))}
 function renderPendingImages(){const count=editing?.product_images?.length||0;$('pending-images').textContent=count+' guardadas · '+pendingFiles().length+' nuevas · máximo 4';photoInputs.forEach((input,i)=>{input.disabled=i>=Math.max(0,4-count);$('clear-photo-'+(i+1)).disabled=input.disabled})}

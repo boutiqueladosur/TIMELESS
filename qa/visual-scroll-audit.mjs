@@ -68,9 +68,18 @@ try{
    console.log(JSON.stringify(blocked));
    fs.writeFileSync('visual-scroll-artifacts/blocked-report.json',JSON.stringify(blocked,null,2));
  }else{
+ // Reach each card before requiring its lazy gallery to be mounted.
+ await eventually(async()=>evaluate("document.getElementById('grid')?.getAttribute('aria-busy')==='false'"));
+ const total=await evaluate("document.querySelectorAll('#grid .card').length");
+ if(!total)throw Error('No products found');
+ for(let i=0;i<total;i++){
+   await evaluate("document.querySelectorAll('#grid .card')["+i+"].scrollIntoView({block:'center',behavior:'instant'})");
+   await eventually(()=>evaluate("(()=>{const c=document.querySelectorAll('#grid .card')["+i+"];const p=c?.querySelector('img.main-img');return !!(p?.complete&&p.naturalWidth>0&&c.dataset.galleryReady==='true')})()"));
+ }
+ await evaluate("window.scrollTo({top:0,behavior:'instant'})");
  const ready=await eventually(async()=>{
   const stats=await evaluate("(()=>{const img=[...document.querySelectorAll('#grid img.main-img')];return{count:img.length,loaded:img.filter(x=>x.complete&&x.naturalWidth>0).length}})()");
-  return stats?.count===14&&stats.loaded===14?stats:null;
+  return stats?.count===total&&stats.loaded===total?stats:null;
  });
  await evaluate("(()=>{window.__photoAudit={src:0,removed:0};new MutationObserver(ms=>{for(const m of ms){if(m.type==='attributes'&&m.target.matches?.('img.main-img'))window.__photoAudit.src++;if(m.type==='childList')for(const n of m.removedNodes)if(n.matches?.('img.main-img'))window.__photoAudit.removed++}}).observe(document.getElementById('grid'),{subtree:true,childList:true,attributes:true,attributeFilter:['src']})})()");
  const chromeUI=await eventually(async()=>{
@@ -104,7 +113,7 @@ try{
  const report={apiBlocked:process.env.BLOCK_CATALOG_API==='1',ready,chromeUI,initialFab,scroll,final};
  console.log(JSON.stringify(report,null,2));
  fs.writeFileSync('visual-scroll-artifacts/report.json',JSON.stringify(report,null,2));
- if(final.count!==14||final.loaded!==14||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
+ if(final.count!==total||final.loaded!==total||final.audit.src!==0||final.audit.removed!==0)throw Error('Catalog reloaded photo nodes during scroll');
  }
 }finally{
  ws?.close();
