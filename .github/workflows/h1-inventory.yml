@@ -1,0 +1,27 @@
+name: H1 Inventory PostgreSQL
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  inventory-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: timeless_h1
+          POSTGRES_PASSWORD: disposable-ci-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d timeless_h1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two-session PostgreSQL regression (disposable service)
+        env:
+          H1_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 qa/h1-inventory-concurrency.py
