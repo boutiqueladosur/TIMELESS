@@ -1,0 +1,15 @@
+{
+  "name": "timeless-tco-qa-preview",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": [
+      "/",
+      "/index.html"
+    ]
+  }
+}
