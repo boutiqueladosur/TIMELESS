@@ -1,7 +1,5 @@
 (()=>{
 'use strict';
-const URL='https://nfphzvcwxyfkbucwwlcx.supabase.co';
-const KEY='sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS';
 const IDLE_MS=30*60*1000;
 const ACTIVITY_KEY='timeless_admin_last_activity';
 const core=window.TimelessCore;if(!core)return;

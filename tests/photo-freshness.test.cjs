@@ -53,9 +53,11 @@ test('browser gallery code retains stable scroll styles and avoids second contac
  assert.doesNotMatch(css,/backdrop-filter:blur\(15px\)/);
  assert.match(seoScript,/async function patchGallery\(/);
 });
-test('initial galleries are prepared off-screen and mounted as one decoded batch',()=>{
+test('primary image paints independently; thumbnails commit without replacing it',()=>{
  assert.match(script,/function mountInitialGallery\(card,fresh\)/);
- assert.match(script,/Promise\.all\(\[primary,Promise\.all\(minis\)\]\)/);
+ assert.match(script,/const primary=.*\.then\(picture=>\{/);
+ assert.match(script,/Promise\.all\(\[primary,Promise\.all\(minis\)\]\)\.then\(\(\[,thumbs\]\)/);
+ assert.match(script,/if\(old\)old\.replaceWith\(picture\);else media\.prepend\(picture\)/);
  assert.match(script,/card\.galleryPending&&card\.gallerySignature===signature/);
  assert.match(script,/card\.setAttribute\('data-gallery-ready','true'\)/);
  assert.match(script,/if\(!card\.isConnected\|\|card\.photoToken!==token\)return/);
