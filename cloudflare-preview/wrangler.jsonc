@@ -1,5 +1,5 @@
 {
-  "name": "timeless-tco-qa-preview",
+  "name": "timeless-tco-qa-editorial",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-03",
   "compatibility_flags": [

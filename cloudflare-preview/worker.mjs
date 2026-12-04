@@ -1,5 +1,6 @@
 /** Read-only QA. No production domain, admin, private credentials, or writes. */
 import {Buffer} from 'node:buffer';
+import {renderEditorial} from '../server/editorial-first-response.mjs';
 import {createLiveHome} from '../server/storefront-portable.mjs';
 import {prepareInitialVisuals,isStagingPhoto} from '../server/qa-initial-visual-portable.mjs';
 const origin='https://yunpjavuwakcjhixrvmv.supabase.co';
@@ -33,7 +34,7 @@ export function createPreviewWorker(fetcher=fetch){
     const r=await env.ASSETS.fetch(new Request(new URL('/assets/logo-timeless-mariposa-estable.webp',url)));if(!r.ok)throw Error('No logo');return Buffer.from(await r.arrayBuffer());
    }}):{body:result.body,embedded:0,total:0};
    const body=result.status===200?initial.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="'+(initial.total===initial.embedded?'settled':'true')+'"'):initial.body;
-   return reply(body,result.status,{...result.headers,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
+   return reply(result.status===200?renderEditorial(body,siteContent):body,result.status,{...result.headers,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
   }catch{return reply('Preview unavailable',503)}
  }};
 }

@@ -1,4 +1,5 @@
 import {readFile,writeFile,mkdir,rm,cp} from 'node:fs/promises';
+import {markEditorial} from '../server/editorial-first-response.mjs';
 import {isolateSource,applyLocalFonts,embedDefaultBrand} from '../server/admin-staging.mjs';
 const root=new URL('../',import.meta.url),out=new URL('./public/',import.meta.url);
 await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
@@ -6,6 +7,7 @@ const files=['index.html','public-data.js','public-renderer.js','catalogo-public
 for(const name of files){
  let content=isolateSource(await readFile(new URL(name,root),'utf8'),name);
  if(name==='index.html'){
+  content=markEditorial(content);
   content=content.replace(/<meta name="robots"[^>]*>/,'<meta name="robots" content="noindex,nofollow">').replace(/<link rel="canonical"[^>]*>/,'');
   const [m,c,l]=await Promise.all(['assets/fonts/montserrat-latin-wght.woff2','assets/fonts/cormorant-garamond-latin-wght.woff2','assets/logo-timeless-mariposa-estable.webp'].map(path=>readFile(new URL(path,root))));
   content=embedDefaultBrand(applyLocalFonts(content,m,c),'data:image/webp;base64,'+l.toString('base64'));
