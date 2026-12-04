@@ -8,10 +8,16 @@ const key='sb_publishable_zu2SXvYiLCd3VOAgnaUh_Q_zCo-hPkr';
 const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex,nofollow','X-Content-Type-Options':'nosniff'};
 const paths=new Set(['/rest/v1/products','/rest/v1/store_settings','/rest/v1/site_content']);
 export function createPreviewWorker(fetcher=fetch){
- const safeFetch=(input,options={})=>{
+ const safeFetch=async(input,options={})=>{
   const url=new URL(input);
   if(url.origin!==origin||(!paths.has(url.pathname)&&!isStagingPhoto(url.href))||!['GET','HEAD'].includes(options.method||'GET'))throw Error('Only isolated public reads');
-  return fetcher(url,{...options,redirect:'error'});
+  // Workers at our compatibility date reject redirect:error before the request.
+  // Manual mode never follows a redirect; reject it explicitly, preserving the origin boundary.
+  const response=await fetcher(url,{...options,redirect:'manual'});
+  if([301,302,303,307,308].includes(response.status)){
+   throw Object.assign(new Error('Upstream redirect refused'),{diagnostic:'upstream-http-'+response.status});
+  }
+  return response;
  };
  return {async fetch(request,env){
   const url=new URL(request.url);

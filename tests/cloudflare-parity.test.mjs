@@ -12,7 +12,7 @@ const rows=Array.from({length:14},(_,i)=>({id:'qa-'+i,name:'Producto ficticio '+
 test('Worker preserves initial embedded images, fonts, logo and catalog with 14 products',async()=>{
  let photos=0,reads=0;
  const worker=createPreviewWorker(async(url,options)=>{
-  assert.equal(url.origin,origin);assert.equal(options.redirect,'error');
+  assert.equal(url.origin,origin);assert.equal(options.redirect,'manual');
   if(url.pathname.includes('/product-images/')){photos++;return new Response(photo,{headers:{'Content-Type':'image/webp'}});}
   reads++;
   if(url.pathname.endsWith('/products'))return Response.json(rows);
@@ -31,4 +31,22 @@ test('Worker failure returns neutral template',async()=>{
  const worker=createPreviewWorker(async()=>new Response('',{status:503}));
  const res=await worker.fetch(new Request('https://qa.example.workers.dev/'),env);
  assert.equal(res.status,503);assert.doesNotMatch(await res.text(),/<img class="main-img"/);
+});
+
+test('Worker uses compatible redirect mode and refuses redirects without following them',async()=>{
+ const requests=[];
+ const worker=createPreviewWorker(async(url,options)=>{
+  requests.push(url.href);
+  if(options.redirect==='error')throw new TypeError('Unsupported redirect mode: error');
+  assert.equal(options.redirect,'manual');
+  assert.equal(url.origin,origin);
+  assert.equal(options.cache,'no-store');
+  if(url.pathname.endsWith('/products'))return new Response(null,{status:302,headers:{Location:'https://example.invalid/not-allowed'}});
+  return Response.json([]);
+ });
+ const res=await worker.fetch(new Request('https://qa.example.workers.dev/'),env);
+ assert.equal(res.status,503);
+ assert.equal(res.headers.get('X-Timeless-Diagnostic'),'read-upstream-http-302');
+ assert.equal(requests.length,3);
+ assert.ok(requests.every(u=>new URL(u).origin===origin));
 });
