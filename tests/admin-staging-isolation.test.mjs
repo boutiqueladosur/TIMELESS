@@ -45,7 +45,7 @@ test('staging storefront renders fresh public cards on first response without pr
  const url='http://127.0.0.1:'+server.address().port;
  try{
   const res=await fetch(url+'/index.html');assert.equal(res.status,200);const html=await res.text();
-  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-11');
+  assert.match(html,/class="main-img" src="[^"]+catalog-first.webp"/);assert.match(html,/timeless-live-catalog/);assert.match(html,/data-qa-ssr="true"/);assert.equal(res.headers.get('x-timeless-render'),'server');assert.equal(res.headers.get('x-timeless-qa'),'QA-20261202-visual-12a');
   assert.match(html,/http:\/\/127\.0\.0\.1:4176\/\?producto=qa-test/);
   assert.doesNotMatch(html,/hidden-test|nfphzvcwxyfkbucwwlcx|sb_publishable_DzvTmxOxVWY4LaKNqx2-xA_4RVK2TtS|56935707722/);
   file='second.webp';const next=await (await fetch(url+'/index.html')).text();assert.match(next,/catalog-second.webp/);assert.doesNotMatch(next,/first\.webp/);
@@ -61,7 +61,7 @@ test('QA static branding assets revalidate by content, while admin HTML stays no
   const asset=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp');assert.equal(asset.status,200);
   const etag=asset.headers.get('etag');assert.ok(etag);await asset.arrayBuffer();
   const again=await fetch(base+'/assets/logo-timeless-mariposa-estable.webp',{headers:{'If-None-Match':etag}});assert.equal(again.status,304);
-  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-11/);
+  const page=await fetch(base+'/admin.html');assert.equal(page.headers.get('cache-control'),'no-store');assert.match(await page.text(),/QA-20261202-visual-12a/);
  }finally{await new Promise(ok=>server.close(ok))}
 });
 

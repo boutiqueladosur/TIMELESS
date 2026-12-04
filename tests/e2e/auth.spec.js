@@ -71,3 +71,27 @@ test.describe('Autenticación, MFA y sesiones', () => {
   });
 });
 
+
+test('permite elegir un segundo factor TOTP ya verificado',async({page})=>{
+ const backup='33333333-3333-4333-8333-333333333333';
+ const state=await installSupabaseMocks(page,{authenticated:true,aal:'aal1',mfaFactors:[
+  {id:'22222222-2222-4222-8222-222222222222',factor_type:'totp',status:'verified',friendly_name:'Principal'},
+  {id:backup,factor_type:'totp',status:'verified',friendly_name:'Respaldo'}
+ ]});
+ await page.goto('/admin.html');
+ await expect(page.locator('#security-factor')).toBeVisible();
+ await page.selectOption('#security-factor',backup);
+ await page.fill('#security-code','654321');await page.click('#security-verify');
+ await expect(page.locator('#app-view')).toBeVisible();
+ expect(state.challengedFactors).toEqual([backup]);
+});
+test('revoca renovación de otras sesiones sin cerrar la actual',async({page})=>{
+ const state=await installSupabaseMocks(page,{authenticated:true,aal:'aal2'});
+ await page.goto('/admin.html');await expect(page.locator('#app-view')).toBeVisible();
+ page.once('dialog',d=>d.accept());
+ await page.click('#security-close-others');
+ await expect(page.locator('#security-session-status')).toContainText('Se revocó');
+ expect(state.otherSessionsRevoked).toBe(1);
+ expect(state.authenticated).toBe(true);
+ await expect(page.locator('#app-view')).toBeVisible();
+});

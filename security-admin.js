@@ -118,6 +118,7 @@
           <div class="security-note">Si no puedes escanear el QR, ingresa esta clave manualmente en tu app autenticadora:</div>
           <div id="security-secret" class="security-secret"></div>
         </div>
+        <div id="security-factor-wrap" class="field hidden"><label for="security-factor">Autenticador registrado</label><select id="security-factor"></select></div>
         <input id="security-code" class="security-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
         <div id="security-error" class="security-error hidden" role="alert"></div>
         <div class="security-actions">
@@ -129,6 +130,12 @@
     `;
 
     document.body.appendChild(el);
+    $('security-factor').addEventListener('change',()=>{
+      if(authLocks.isBusy())return;
+      factorId=$('security-factor').value;
+      $('security-code').value='';
+      showError();
+    });
     $('security-verify').addEventListener('click', () => void verify());
     $('security-logout').addEventListener('click', () => void logout());
     $('security-code').addEventListener('keydown', (e) => {
@@ -276,6 +283,7 @@
   }
 
   async function setupEnrollment() {
+    $('security-factor-wrap').classList.add('hidden');
     const { data: list, error: listErr } = await db.auth.mfa.listFactors();
     if (listErr) throw listErr;
 
@@ -314,10 +322,18 @@
     const { data: list, error: listErr } = await db.auth.mfa.listFactors();
     if (listErr) throw listErr;
 
-    const factors = [...(list?.totp || [])];
-    const verified = factors.find((f) => f.status === 'verified');
-    if (verified) {
-      factorId = verified.id;
+    const factors = [...(list?.totp || [])].filter(f=>f.status==='verified');
+    if (factors.length) {
+      const select=$('security-factor');
+      factorId=factors.some(f=>f.id===factorId)?factorId:factors[0].id;
+      select.replaceChildren(...factors.map((f,i)=>{
+        const option=document.createElement('option');
+        option.value=f.id;
+        option.textContent=(i+1)+'. '+(f.friendly_name||'Autenticador');
+        return option;
+      }));
+      select.value=factorId;
+      $('security-factor-wrap').classList.toggle('hidden',factors.length<2);
       $('security-copy').textContent = 'Tu cuenta está protegida con MFA. Escribe el código de 6 dígitos de tu aplicación autenticadora para continuar.';
       $('security-qr').innerHTML = '';
       $('security-secret-wrap').classList.add('hidden');
@@ -340,11 +356,13 @@
     }
 
     const verifyBtn = $('security-verify');
+    const selectedFactor=factorId;
     if (verifyBtn) verifyBtn.disabled = true;
+    $('security-factor').disabled=true;
 
     try {
       await authLocks.run('mfa-verify', async () => {
-        const { error } = await db.auth.mfa.challengeAndVerify({ factorId, code });
+        const { error } = await db.auth.mfa.challengeAndVerify({ factorId: selectedFactor, code });
         if (error) throw error;
 
         const { error: refreshError } = await db.auth.refreshSession();
@@ -358,6 +376,7 @@
       showError('Código inválido o vencido. Inténtalo nuevamente.');
     } finally {
       if ($('security-verify')) $('security-verify').disabled = false;
+      $('security-factor').disabled=false;
     }
   }
 
@@ -459,7 +478,25 @@
     refreshCheck: safeCheck
   });
 
+  async function closeOtherSessions(){
+    const button=$('security-close-others'),status=$('security-session-status');
+    if(authLocks.isBusy()||loggingOut)return;
+    if(!confirm('¿Cerrar las demás sesiones de esta cuenta? Esta sesión se mantendrá abierta.'))return;
+    button.disabled=true;
+    try{
+      await authLocks.run('close-others',async()=>{
+        await requireAal2();
+        const {error}=await db.auth.signOut({scope:'others'});
+        if(error)throw error;
+        status.textContent='Se revocó la renovación de las otras sesiones. Sus accesos existentes caducarán al vencer sus tokens.';
+      });
+    }catch(error){
+      console.error('Revocación de otras sesiones',error);
+      status.textContent='No se pudo confirmar el cierre de otras sesiones. Intenta nuevamente.';
+    }finally{button.disabled=false;}
+  }
   function init() {
+    $('security-close-others')?.addEventListener('click',()=>void closeOtherSessions());
     initIdleProtection();
     void safeCheck();
 

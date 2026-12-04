@@ -42,6 +42,8 @@ export async function installSupabaseMocks(page, options = {}) {
   const localSdkBody = resolveLocalSupabaseSdk();
 
   const state = {
+    otherSessionsRevoked:0,
+    challengedFactors:[],
     inventoryMovements: [],
     authenticated: initialAuth,
     aal: initialAal,
@@ -182,6 +184,7 @@ export async function installSupabaseMocks(page, options = {}) {
     }
 
     if (pathName.includes('/auth/v1/logout')) {
+      if(url.searchParams.get('scope')==='others'){state.otherSessionsRevoked++;return route.fulfill({status:204,body:''});}
       state.authenticated = false;
       return route.fulfill({ status: 204, body: '' });
     }
@@ -212,7 +215,7 @@ export async function installSupabaseMocks(page, options = {}) {
       if (!state.authenticated) {
         return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ message: 'Unauthorized' }) });
       }
-      if (method === 'POST' && pathName.endsWith('/challenge')) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'mock-challenge',expires_at:nowSec+300})});
+      if (method === 'POST' && pathName.endsWith('/challenge')) {state.challengedFactors.push(pathName.split('/').at(-2));return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'mock-challenge',expires_at:nowSec+300})});}
       if (method === 'POST' && pathName.endsWith('/verify')) {
         const body = JSON.parse(req.postData() || '{}');
         if (!body.code || String(body.code).length !== 6) {
