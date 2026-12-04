@@ -11,3 +11,6 @@ Dashboard configuration: production branch `qa/cloudflare-parity` (production of
 
 ## Isolated editorial deployment
 Baseline a38b77aebc844622754d807b1106f51d9e3540ca: 32 unit and 34 browser tests passed (run 47262391939). The separate Worker `timeless-tco-qa-editorial` is connected to `qa/cloudflare-editorial` with root `/`, build `node cloudflare-preview/build.mjs`, deploy `npx wrangler deploy --config cloudflare-preview/wrangler.jsonc`. This documentation-only commit triggers the first isolated deployment. Verify customized first paint, reloads, gallery stability and actual CPU usage; no commercial domain or credentials changes.
+
+## Diagnostic-only deployment
+Real user curl returned 503, X-Timeless-Render fallback and 0/0 images. This proves the worker runs, but the underlying failure remains unknown because createLiveHome previously suppressed its exception. Added bounded, non-sensitive diagnostic header and console warning, without changing layout, gallery, cache, query, credentials or fallback behavior. Check the new header before proposing any fix. No commercial changes.

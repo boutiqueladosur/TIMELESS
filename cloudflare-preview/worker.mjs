@@ -30,12 +30,17 @@ export function createPreviewWorker(fetcher=fetch){
     createLiveHome({template,fetcher:safeFetch,apiOrigin:origin,apiKey:key,siteOrigin:url.origin,fallbackPhone:'00000000',selectedCategory:url.searchParams.get('categoria')}),
     safeFetch(new URL('/rest/v1/site_content?select=content&id=eq.1',origin),{headers:{apikey:key,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)}).then(async r=>r.ok?(await r.json())?.[0]?.content:null).catch(()=>null)
    ]);
+   if(result.status!==200)console.warn('TIMELESS QA storefront fallback',result.headers['X-Timeless-Diagnostic']||'unknown');
    const initial=result.status===200?await prepareInitialVisuals(result.body,{siteContent,fetcher:safeFetch,readLocalLogo:async()=>{
     const r=await env.ASSETS.fetch(new Request(new URL('/assets/logo-timeless-mariposa-estable.webp',url)));if(!r.ok)throw Error('No logo');return Buffer.from(await r.arrayBuffer());
    }}):{body:result.body,embedded:0,total:0};
    const body=result.status===200?initial.body.replace('id="grid" class="grid" aria-live="polite" aria-busy="false"','id="grid" class="grid" aria-live="polite" aria-busy="false" data-qa-ssr="'+(initial.total===initial.embedded?'settled':'true')+'"'):initial.body;
    return reply(result.status===200?renderEditorial(body,siteContent):body,result.status,{...result.headers,'X-Timeless-Render':result.status===200?'server':'fallback','X-Timeless-Initial-Images':initial.embedded+'/'+initial.total});
-  }catch{return reply('Preview unavailable',503)}
+  }catch(error){
+   const code=error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout':error?.name==='TypeError'?'type-error':'error';
+   console.warn('TIMELESS QA outer failure',code);
+   return reply('Preview unavailable',503,{'X-Timeless-Diagnostic':'worker-'+code});
+  }
  }};
 }
 export default createPreviewWorker();

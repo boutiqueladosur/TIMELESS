@@ -12,8 +12,8 @@ async function publicRead(table,params,fetcher,apiOrigin,apiKey){
  const url=new URL('/rest/v1/'+table,apiOrigin);
  for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
  const response=await fetcher(url,{headers:{apikey:apiKey,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
- if(!response.ok)throw new Error('Public catalog unavailable: '+response.status);
- return response.json();
+ if(!response.ok)throw Object.assign(new Error('Public catalog unavailable: '+response.status),{diagnostic:'upstream-http-'+response.status});
+ try{return await response.json()}catch{throw Object.assign(new Error('Invalid upstream JSON'),{diagnostic:'upstream-json'})}
 }
 export function renderCurrentHome(template,products,whatsapp='56935707722',{siteOrigin='https://www.timelesstco.cl',apiOrigin=origin,fallbackPhone='56935707722',selectedCategory='todos'}={}){
  const renderer=createRenderer(siteOrigin+'/',{storageOrigin:apiOrigin,linkOrigin:siteOrigin});
@@ -39,15 +39,19 @@ export function renderCurrentHome(template,products,whatsapp='56935707722',{site
 export async function createLiveHome({fetcher=fetch,template,apiOrigin=origin,apiKey=key,siteOrigin='https://www.timelesstco.cl',fallbackPhone='56935707722',selectedCategory='todos'}={}){
  if(typeof template!=='string')throw new TypeError('Storefront template required');
  const html=template;
+ let phase='read';
  try{
   const [rows,settings]=await Promise.all([
    publicRead('products',{select:columns,is_active:'eq.true',archived_at:'is.null',order:'is_featured.desc,name.asc'},fetcher,apiOrigin,apiKey),
    publicRead('store_settings',{select:'whatsapp_number',id:'eq.1'},fetcher,apiOrigin,apiKey).catch(()=>[])
   ]);
+  phase='render';
   return {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0, must-revalidate'},body:renderCurrentHome(html,rows,settings?.[0]?.whatsapp_number??fallbackPhone,{siteOrigin,apiOrigin,fallbackPhone,selectedCategory})};
- }catch{
+ }catch(error){
+  const known=typeof error?.diagnostic==='string'&&/^(upstream-http-\d{3}|upstream-json)$/.test(error.diagnostic)?error.diagnostic:null;
+  const code=known||(error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout':/illegal invocation/i.test(String(error?.message||''))?'illegal-invocation':error?.name==='TypeError'?'type-error':'error');
   // On upstream failure deliver neutral static slots; the browser may retry the live query.
   // Never use previous product photographs to simulate an available catalog.
-  return {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Retry-After':'5'},body:html};
+  return {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Retry-After':'5','X-Timeless-Diagnostic':phase+'-'+code},body:html};
  }
 }
