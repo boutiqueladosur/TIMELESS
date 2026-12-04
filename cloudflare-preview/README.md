@@ -8,3 +8,6 @@ Node tests and build are not a Cloudflare runtime test. Next: verify bundled Wor
 
 ## First isolated Cloudflare build
 Dashboard configuration: production branch `qa/cloudflare-parity` (production of the QA Worker only), root `/`, build `node cloudflare-preview/build.mjs`, deploy `npx wrangler deploy --config cloudflare-preview/wrangler.jsonc`. The initial dashboard attempt used `main` and failed before deployment. Trigger a fresh build on the QA branch; do not retry the old main build. Keep the commercial domain and DNS unchanged. No paid services.
+
+## Isolated editorial deployment
+Baseline a38b77aebc844622754d807b1106f51d9e3540ca: 32 unit and 34 browser tests passed (run 47262391939). The separate Worker `timeless-tco-qa-editorial` is connected to `qa/cloudflare-editorial` with root `/`, build `node cloudflare-preview/build.mjs`, deploy `npx wrangler deploy --config cloudflare-preview/wrangler.jsonc`. This documentation-only commit triggers the first isolated deployment. Verify customized first paint, reloads, gallery stability and actual CPU usage; no commercial domain or credentials changes.
