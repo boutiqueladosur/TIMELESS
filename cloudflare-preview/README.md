@@ -1,0 +1,7 @@
+# QA Cloudflare parity (not production)
+
+Base: d3736d4626a75db4f4c86b1f84671e73abefeffa (62 tests passed). Prior Cloudflare preview intentionally omitted image embedding and inline fonts; that is not equivalent to user-validated visual-11. This branch reuses the existing renderer and first-paint implementation; only Node filesystem access is injected. No changes to image limits, UI, catalog, credentials or production DNS. No new caching or image reduction.
+
+History gates: visual-09 f947e5532e2c11d1ae7cd05b4f5e048b135c79e4 stabilized categories; visual-11 58a4e07b820ae168ba27e17daaec839a0f7d1271 text protection; scale d3736d4626a75db4f4c86b1f84671e73abefeffa 14 products / 70 URLs. Preserve all.
+
+Node tests and build are not a Cloudflare runtime test. Next: verify bundled Worker in pinned Wrangler and actual free Worker CPU (10 ms/request), network, scroll and reload; compare with validated staging. No production release, no paid plan. Read-only QA assets only. Product SEO routes/admin remain outside this preview. If free CPU is exceeded, stop and review prior experiments before proposing alternatives; do not remove validated visual features by default.

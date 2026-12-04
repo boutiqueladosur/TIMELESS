@@ -1,7 +1,7 @@
 name: Admin V2 Tests
 on:
   push:
-    branches: [refactor/admin-v2]
+    branches: [refactor/admin-v2, qa/cloudflare-parity]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,9 @@ jobs:
           node-version: '22'
       - name: Unit tests
         run: npm run test:unit
+      - name: Build isolated preview assets
+        run: node cloudflare-preview/build.mjs
+        if: github.ref == 'refs/heads/qa/cloudflare-parity'
       - name: Install dependencies
         run: |
           if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
