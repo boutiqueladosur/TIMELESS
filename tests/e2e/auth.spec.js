@@ -95,3 +95,26 @@ test('revoca renovación de otras sesiones sin cerrar la actual',async({page})=>
  expect(state.authenticated).toBe(true);
  await expect(page.locator('#app-view')).toBeVisible();
 });
+
+test('enrolls and verifies backup without removing primary',async({page})=>{
+ const state=await installSupabaseMocks(page,{authenticated:true,aal:'aal2'});
+ await page.goto('/admin.html');await expect(page.locator('#app-view')).toBeVisible();
+ await page.click('#backup-start');await expect(page.locator('#backup-panel')).toBeVisible();
+ await page.fill('#backup-code','654321');await page.click('#backup-verify');
+ await expect(page.locator('#backup-status')).toContainText('respaldo verificado');
+ expect(state.factors.filter(f=>f.status==='verified')).toHaveLength(2);
+ await expect(page.locator('#backup-panel')).toBeHidden();
+});
+test('requests recovery with exact same-origin redirect and no credentials in UI',async({page})=>{
+ const state=await installSupabaseMocks(page,{authenticated:false});
+ await page.goto('/admin.html');await expect(page.locator('#login-view')).toBeVisible();
+ await page.fill('#login-email','admin@timelesstco.cl');await page.click('#recovery-request');
+ await expect(page.locator('#recovery-status')).toContainText('Si el correo está autorizado');
+ expect(state.recoveryRequests).toEqual([{email:'admin@timelesstco.cl',redirect:new URL('admin.html?recuperar=1',page.url()).href}]);
+});
+test('verified MFA user changes password and signs out',async({page})=>{
+ const state=await installSupabaseMocks(page,{authenticated:true,aal:'aal2'});
+ await page.goto('/admin.html?recuperar=1');await expect(page.locator('#app-view')).toBeVisible();
+ await page.fill('#new-password','MockOnlyPassword123!');await page.fill('#confirm-password','MockOnlyPassword123!');
+ await page.click('#password-save');await expect(page.locator('#login-view')).toBeVisible();expect(state.passwordUpdates).toBe(1);
+});

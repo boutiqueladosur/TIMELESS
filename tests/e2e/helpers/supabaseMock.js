@@ -43,6 +43,8 @@ export async function installSupabaseMocks(page, options = {}) {
 
   const state = {
     otherSessionsRevoked:0,
+    recoveryRequests:[], passwordUpdates:0,
+    factors: options.mfaFactors || [{id:'22222222-2222-4222-8222-222222222222',factor_type:'totp',status:'verified'}],
     challengedFactors:[],
     inventoryMovements: [],
     authenticated: initialAuth,
@@ -122,7 +124,7 @@ export async function installSupabaseMocks(page, options = {}) {
         id: userId,
         email,
         app_metadata: { role },
-        aud: 'authenticated', factors: options.mfaFactors || [{id:'22222222-2222-4222-8222-222222222222',factor_type:'totp',status:'verified'}]
+        aud: 'authenticated', factors: state.factors
       }
     };
   };
@@ -174,6 +176,10 @@ export async function installSupabaseMocks(page, options = {}) {
     const pathName = url.pathname;
     const singleObj = wantsSingleObject(req);
 
+    if(pathName==='/auth/v1/recover'&&method==='POST'){
+      state.recoveryRequests.push({email:JSON.parse(req.postData()||'{}').email,redirect:url.searchParams.get('redirect_to')});
+      return route.fulfill({status:200,json:{}});
+    }
     if (pathName.includes('/auth/v1/token')) {
       if (options.loginShouldFail) {
         return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'invalid_grant' }) });
@@ -193,6 +199,7 @@ export async function installSupabaseMocks(page, options = {}) {
       if (!state.authenticated) {
         return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ message: 'Unauthorized' }) });
       }
+      if(method==='PUT'){if(state.aal!=='aal2')return route.fulfill({status:403,json:{message:'MFA required'}});state.passwordUpdates++;}
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeSession().user) });
     }
 
@@ -215,6 +222,16 @@ export async function installSupabaseMocks(page, options = {}) {
       if (!state.authenticated) {
         return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ message: 'Unauthorized' }) });
       }
+      if(method==='POST'&&pathName.endsWith('/factors')){
+        if(state.aal!=='aal2')return route.fulfill({status:403,json:{message:'MFA required'}});
+        const factor={id:'44444444-4444-4444-8444-444444444444',factor_type:'totp',status:'unverified',friendly_name:'Respaldo'};
+        state.factors.push(factor);
+        return route.fulfill({status:200,json:{...factor,totp:{qr_code:'data:image/svg+xml;base64,PHN2Zy8+',secret:'MOCK_ONLY'}}});
+      }
+      if(method==='DELETE'){
+        state.factors=state.factors.filter(f=>f.id!==pathName.split('/').at(-1));
+        return route.fulfill({status:200,json:{}});
+      }
       if (method === 'POST' && pathName.endsWith('/challenge')) {state.challengedFactors.push(pathName.split('/').at(-2));return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id:'mock-challenge',expires_at:nowSec+300})});}
       if (method === 'POST' && pathName.endsWith('/verify')) {
         const body = JSON.parse(req.postData() || '{}');
@@ -222,6 +239,7 @@ export async function installSupabaseMocks(page, options = {}) {
           return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'Invalid code' }) });
         }
         state.aal = 'aal2';
+        const factor=state.factors.find(f=>f.id===pathName.split('/').at(-2));if(factor)factor.status='verified';
         state.tokenSeq += 1;
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeSession()) });
       }

@@ -17,6 +17,7 @@
   let factorId = null;
   let idleTimer = null;
   let loggingOut = false;
+  let pendingBackup=null;
 
   function ensureStyles() {
     if ($('security-gate-styles')) return;
@@ -495,17 +496,131 @@
       status.textContent='No se pudo confirmar el cierre de otras sesiones. Intenta nuevamente.';
     }finally{button.disabled=false;}
   }
+  function clearBackup(){
+    pendingBackup=null;
+    $('backup-qr')?.replaceChildren();
+    if($('backup-code'))$('backup-code').value='';
+    if($('backup-panel'))$('backup-panel').hidden=true;
+  }
+  async function enrollBackup(){
+    const status=$('backup-status'),button=$('backup-start');
+    if(authLocks.isBusy()||loggingOut||pendingBackup)return;
+    button.disabled=true;
+    try{
+      await authLocks.run('backup-enroll',async()=>{
+        await requireAal2();
+        const {data:list,error:listError}=await db.auth.mfa.listFactors();
+        if(listError)throw listError;
+        const verified=(list?.totp||[]).filter(f=>f.status==='verified');
+        if(verified.length<1)throw Error('Primero verifica un autenticador principal.');
+        if(verified.length>=10)throw Error('Ya alcanzaste el límite de autenticadores.');
+        const {data,error}=await db.auth.mfa.enroll({factorType:'totp',friendlyName:'TIMELESS Respaldo '+new Date().toISOString().slice(0,19)});
+        if(error)throw error;
+        if(!data?.id||!data?.totp?.qr_code)throw Error('No se pudo preparar el QR de respaldo.');
+        pendingBackup=data.id;
+        const img=document.createElement('img');
+        img.alt='QR privado del autenticador de respaldo';
+        img.src=data.totp.qr_code;
+        img.width=200;img.height=200;
+        $('backup-qr').replaceChildren(img);
+        $('backup-panel').hidden=false;
+        status.textContent='Escanea el QR en otro dispositivo y verifica su código. No compartas el QR.';
+      });
+    }catch(error){status.textContent=error?.message||'No se pudo iniciar la inscripción.';}
+    finally{button.disabled=Boolean(pendingBackup);}
+  }
+  async function verifyBackup(){
+    const status=$('backup-status'),button=$('backup-verify'),cancel=$('backup-cancel'),code=$('backup-code').value.trim(),id=pendingBackup;
+    if(!id||authLocks.isBusy()||loggingOut)return;
+    if(!/^\d{6}$/.test(code)){status.textContent='Ingresa los seis dígitos del autenticador de respaldo.';return;}
+    button.disabled=cancel.disabled=true;
+    try{
+      await authLocks.run('backup-verify',async()=>{
+        await requireAal2();
+        const {error}=await db.auth.mfa.challengeAndVerify({factorId:id,code});
+        if(error)throw error;
+        clearBackup();
+        $('backup-start').disabled=false;
+        status.textContent='Autenticador de respaldo verificado. Conserva el principal y prueba ambos antes de depender del respaldo.';
+      });
+    }catch{status.textContent='No se pudo verificar el código. Intenta con el código actual del respaldo.';}
+    finally{button.disabled=cancel.disabled=false;}
+  }
+  async function cancelBackup(){
+    if(!pendingBackup||authLocks.isBusy()||loggingOut)return;
+    const id=pendingBackup,status=$('backup-status');
+    try{
+      await authLocks.run('backup-cancel',async()=>{
+        await requireAal2();
+        const {data:list,error:listError}=await db.auth.mfa.listFactors();
+        if(listError)throw listError;
+        const factor=(list?.all||[]).find(f=>f.id===id);
+        if(factor?.status==='unverified'){
+          const {error}=await db.auth.mfa.unenroll({factorId:id});
+          if(error)throw error;
+        }
+        clearBackup();$('backup-start').disabled=false;
+        status.textContent='Inscripción cancelada. El autenticador principal permanece intacto.';
+      });
+    }catch{status.textContent='No se pudo cancelar la inscripción. No se ha eliminado ningún factor verificado.';}
+  }
+  async function requestRecovery(){
+    const email=$('login-email'),status=$('recovery-status'),button=$('recovery-request');
+    if(!email.value.trim()||!email.checkValidity()){status.textContent='Escribe tu correo de acceso primero.';email.focus();return;}
+    if(authLocks.isBusy()||loggingOut)return;
+    button.disabled=true;
+    try{
+      await authLocks.run('password-recovery-request',async()=>{
+        const redirectTo=new URL('admin.html?recuperar=1',location.href).href;
+        const {error}=await db.auth.resetPasswordForEmail(email.value.trim(),{redirectTo});
+        if(error)throw error;
+        status.textContent='Si el correo está autorizado, recibirás un enlace. Abre el enlace y verifica tu autenticador antes de cambiar la contraseña.';
+      });
+    }catch{status.textContent='No se pudo solicitar el correo. Intenta más tarde o contacta al administrador autorizado.';}
+    finally{button.disabled=false;}
+  }
+  async function updatePassword(event){
+    event.preventDefault();
+    const pass=$('new-password'),confirmPass=$('confirm-password'),status=$('password-status'),button=$('password-save');
+    if(authLocks.isBusy()||loggingOut)return;
+    if(pass.value.length<12||pass.value.length>128||pass.value!==confirmPass.value){status.textContent='Usa entre 12 y 128 caracteres y confirma la misma contraseña.';return;}
+    button.disabled=true;
+    let updated=false;
+    try{
+      await authLocks.run('password-update',async()=>{
+        await requireAal2();
+        const {error}=await db.auth.updateUser({password:pass.value});
+        if(error)throw error;
+        updated=true;pass.value=confirmPass.value='';
+        const {error:logoutError}=await db.auth.signOut({scope:'global'});
+        if(logoutError)throw logoutError;
+        location.replace(new URL('admin.html',location.href).href);
+      });
+    }catch{status.textContent=updated?'Contraseña cambiada; no se pudo confirmar el cierre de sesiones. Cierra las demás sesiones e inicia sesión otra vez.':'No se pudo cambiar la contraseña. Verifica tu sesión y requisitos de seguridad.';}
+    finally{button.disabled=false;}
+  }
   function init() {
+    $('backup-start')?.addEventListener('click',()=>void enrollBackup());
+    $('backup-verify')?.addEventListener('click',()=>void verifyBackup());
+    $('backup-cancel')?.addEventListener('click',()=>void cancelBackup());
+    $('recovery-request')?.addEventListener('click',()=>void requestRecovery());
+    $('password-form')?.addEventListener('submit',updatePassword);
+    if(new URLSearchParams(location.search).get('recuperar')==='1'){
+      $('recovery-hint').hidden=false;
+      $('password-details').open=true;
+    }
     $('security-close-others')?.addEventListener('click',()=>void closeOtherSessions());
     initIdleProtection();
     void safeCheck();
 
     db.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+      if (event === 'PASSWORD_RECOVERY') { $('recovery-hint').hidden=false; $('password-details').open=true; }
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') {
         setTimeout(() => void safeCheck(), 0);
       }
       if (event === 'SIGNED_OUT') {
         window.TIMELESS_MFA_READY = false;
+        clearBackup();
         $('security-gate')?.classList.add('hidden');
       }
     });
